@@ -943,6 +943,49 @@ async function main() {
     // 7c. real-browser UI and accessibility behaviors replacing source-regex tests
     await runUiBehaviorChecks({ cdp, boot, check, click, pressKey, waitUntil, progress, draft });
 
+    // 7d. lazy-loaded module budget: returning student on #class-tasks must not fetch admin, calendar, transfer, or tour modules on boot.
+    {
+      const LAZY_ADMIN = ['js/publish.js', 'js/quick-add.js', 'js/bin.js', 'js/subjects-editor.js', 'js/schedule-editor.js'];
+      const LAZY_STUDENT = ['js/calendar.js', 'js/schedule.js', 'js/transfer.js', 'js/tour.js'];
+      const loadedJs = () => cdp.evaluate(`performance.getEntriesByType('resource').map((e) => {
+        try { return new URL(e.name).pathname.replace(/^\\//, ''); } catch (err) { return ''; }
+      }).filter((p) => p.startsWith('js/'))`);
+
+      await boot(cdp, 1280, { storage: { class_tasks_tour_seen: '1' } });
+      const bootFiles = await loadedJs();
+      const bootLeaks = [...LAZY_ADMIN, ...LAZY_STUDENT].filter((f) => bootFiles.includes(f));
+
+      await click(cdp, '.nav-item[data-page="calendar"]');
+      await waitUntil(cdp, `document.querySelectorAll('#cal-grid .cal-day').length > 0`);
+      const afterCalFiles = await loadedJs();
+      const calLoaded = afterCalFiles.includes('js/calendar.js') && afterCalFiles.includes('js/schedule.js');
+
+      await click(cdp, '#settings-btn');
+      await waitUntil(cdp, `!document.getElementById('settings-overlay').hidden`);
+      await click(cdp, '#settings-transfer');
+      await waitUntil(cdp, `!document.getElementById('transfer-overlay').hidden`);
+      await click(cdp, '#transfer-close');
+      await waitUntil(cdp, `document.getElementById('transfer-overlay').hidden`);
+      const afterTransferFiles = await loadedJs();
+      const transferLoaded = afterTransferFiles.includes('js/transfer.js');
+
+      await click(cdp, '#settings-btn');
+      await waitUntil(cdp, `!document.getElementById('settings-overlay').hidden`);
+      await click(cdp, '#settings-replay');
+      await waitUntil(cdp, `!document.getElementById('tour-overlay').hidden`);
+      await click(cdp, '#tour-skip');
+      await waitUntil(cdp, `document.getElementById('tour-overlay').hidden`);
+      const afterTourFiles = await loadedJs();
+      const tourLoaded = afterTourFiles.includes('js/tour.js');
+      const adminLeaks = LAZY_ADMIN.filter((f) => afterTourFiles.includes(f));
+
+      check(
+        'lazy-load student boot budget',
+        bootLeaks.length === 0 && calLoaded && transferLoaded && tourLoaded && adminLeaks.length === 0,
+        JSON.stringify({ bootCount: bootFiles.length, bootLeaks, calLoaded, transferLoaded, tourLoaded, adminLeaks }),
+      );
+    }
+
     // 8. both themes render from the stored choice
     const bg = {};
     for (const theme of ['light', 'dark']) {

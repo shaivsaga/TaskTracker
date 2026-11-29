@@ -7,25 +7,46 @@ import {
 import { state } from './js/state.js';
 import { dom, cacheDom } from './js/dom.js';
 import { readJSON, writeJSON, formatTime, sectionKey } from './js/util.js';
-import * as calendar from './js/calendar.js';
-import * as schedule from './js/schedule.js';
-import * as scheduleEditor from './js/schedule-editor.js';
-import * as quickAdd from './js/quick-add.js';
-import * as tour from './js/tour.js';
 import * as settings from './js/settings.js';
 import * as nav from './js/nav.js';
-import * as transfer from './js/transfer.js';
 import * as announcements from './js/announcements.js';
-import * as publish from './js/publish.js';
 import * as tasks from './js/tasks.js';
 import * as motion from './js/motion.js';
 import * as noteImages from './js/note-images.js';
 import { store, normalizeBoard } from './js/store.js';
-import * as bin from './js/bin.js';
 import * as subjects from './js/subjects.js';
-import * as subjectsEditor from './js/subjects-editor.js';
 import { selectNoticeChanges } from './js/update-notice.js';
 import { insightsUi } from './js/insights-ui.js';
+
+let calendarMods = null;
+let calendarModsPromise = null;
+let adminMods = null;
+let adminModsPromise = null;
+let tourMod = null;
+let tourModPromise = null;
+let transferMod = null;
+let transferModPromise = null;
+
+const calendar = {
+  invalidateAgenda: () => calendarMods && calendarMods.calendar.invalidateAgenda(),
+  renderCalendar: () => calendarMods && calendarMods.calendar.renderCalendar(),
+};
+
+const publish = {
+  setPreview: (v) => adminMods && adminMods.publish.setPreview(v),
+  updateAdminBar: (...a) => adminMods && adminMods.publish.updateAdminBar(...a),
+  diffDraft: (...a) => (adminMods ? adminMods.publish.diffDraft(...a) : null),
+  snapshot: (...a) => (adminMods ? adminMods.publish.snapshot(...a) : null),
+  restoreDraft: (...a) => adminMods && adminMods.publish.restoreDraft(...a),
+};
+
+function hasTransferParam() {
+  try { return new URLSearchParams(location.search).has('transfer'); } catch (e) { return false; }
+}
+
+function tourSeenLocal() {
+  try { return localStorage.getItem('class_tasks_tour_seen') === '1'; } catch (e) { return true; }
+}
 
 cacheDom();
 
@@ -82,11 +103,11 @@ function setPublished(data) {
     if (!state.draftSubjects.length) {
       state.draftSubjects = state.publishedCatalog.map((s) => ({ ...s }));
       syncCatalog(state.draftSubjects);
-      subjectsEditor.render();
+      if (adminMods) adminMods.subjectsEditor.render();
     }
     if (!state.hasDraftSchedule) {
       state.draftSchedule = state.publishedSchedule ? JSON.parse(JSON.stringify(state.publishedSchedule)) : null;
-      scheduleEditor.render();
+      if (adminMods) adminMods.scheduleEditor.render();
     }
   }
   calendar.invalidateAgenda();
@@ -177,13 +198,30 @@ async function loadPublished() {
   announcements.renderAnnouncements();
 }
 
-schedule.init({
-  resolveCurrentSlot, buildWeekGrid, formatTime,
-});
-calendar.init({
-  recordSource: tasks.recordSource, openTaskDialog: tasks.openTaskDialog, todayDate, toInputValue, dayDiff,
-  subjects: () => tasks.SUBJECTS, clampPopoverPosition, schedule,
-});
+function ensureCalendarModules() {
+  if (calendarMods) return Promise.resolve(calendarMods);
+  if (!calendarModsPromise) {
+    calendarModsPromise = Promise.all([
+      import('./js/calendar.js'),
+      import('./js/schedule.js'),
+    ]).then(([calendarMod, scheduleMod]) => {
+      scheduleMod.init({
+        resolveCurrentSlot, buildWeekGrid, formatTime,
+      });
+      calendarMod.init({
+        recordSource: tasks.recordSource, openTaskDialog: tasks.openTaskDialog, todayDate, toInputValue, dayDiff,
+        subjects: () => tasks.SUBJECTS, clampPopoverPosition, schedule: scheduleMod,
+      });
+      calendarMods = { calendar: calendarMod, schedule: scheduleMod };
+      return calendarMods;
+    }).catch(() => {
+      calendarModsPromise = null;
+      tasks.showToast('Could not load Calendar — check your connection and try again.');
+      return null;
+    });
+  }
+  return calendarModsPromise;
+}
 
 document.querySelector('#task-search').addEventListener('input', (e) => {
   state.searchQuery = e.target.value;
@@ -210,7 +248,8 @@ document.querySelector('#class-status-filter').addEventListener('change', (e) =>
 });
 
 function startNewTask() {
-  quickAdd.openQuickAdd();
+  if (adminMods) adminMods.quickAdd.openQuickAdd();
+  else if (state.isAdmin) ensureAdminModules().then((m) => m && m.quickAdd.openQuickAdd());
 }
 document.querySelector('#new-task-btn')?.addEventListener('click', startNewTask);
 document.querySelector('#empty-add-btn')?.addEventListener('click', startNewTask);
@@ -290,13 +329,6 @@ function syncCatalog(list) {
   calendar.invalidateAgenda();
 }
 
-quickAdd.init({
-  lookup, parseTimeWord, WEEKDAYS, dayDiff, toInputValue, STATUS_LABELS, Task,
-  createSubjectTag, openDuePicker, closeDuePicker, myTasks,
-  setStatus: tasks.setStatus, saveTasks: tasks.saveTasks, setPage: nav.setPage, renderAllTasks: tasks.renderAllTasks, openTaskDialog: tasks.openTaskDialog, showToast: tasks.showToast,
-  subjects: () => tasks.SUBJECTS,
-});
-
 announcements.init({
   lookup, linkify: tasks.linkify, dropHasFiles: tasks.dropHasFiles, showToast: tasks.showToast, saveTasks: tasks.saveTasks, updateAdminBar: publish.updateAdminBar, diffDraft: publish.diffDraft,
 });
@@ -315,7 +347,7 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (!state.isAdmin) return;
-  if (e.key === 'n' || e.key === 'N') { e.preventDefault(); quickAdd.openQuickAdd(); }
+  if (e.key === 'n' || e.key === 'N') { e.preventDefault(); startNewTask(); }
 });
 
 let dpEl = null;
@@ -664,41 +696,146 @@ nav.init({
 
 const $ = (sel) => document.querySelector(sel);
 
-publish.init({
-  $, myTasks, showToast: tasks.showToast, saveTasks: tasks.saveTasks, renderAllTasks: tasks.renderAllTasks,
-  renderAnnouncements: announcements.renderAnnouncements, applyProgress: tasks.applyProgress,
-  setPublished, Task, setPage: nav.setPage,
-  syncCatalog,
-  canonicalSchedule, validateSchedule,
-  renderScheduleEditor: scheduleEditor.render,
-  renderScheduleView: () => calendar.renderCalendar(),
-  catalog: {
+function ensureAdminModules() {
+  if (adminMods) return Promise.resolve(adminMods);
+  if (!adminModsPromise) {
+    adminModsPromise = Promise.all([
+      import('./js/publish.js'),
+      import('./js/quick-add.js'),
+      import('./js/bin.js'),
+      import('./js/subjects-editor.js'),
+      import('./js/schedule-editor.js'),
+    ]).then(([publishMod, quickAddMod, binMod, subjectsEditorMod, scheduleEditorMod]) => {
+      quickAddMod.init({
+        lookup, parseTimeWord, WEEKDAYS, dayDiff, toInputValue, STATUS_LABELS, Task,
+        createSubjectTag, openDuePicker, closeDuePicker, myTasks,
+        setStatus: tasks.setStatus, saveTasks: tasks.saveTasks, setPage: nav.setPage, renderAllTasks: tasks.renderAllTasks, openTaskDialog: tasks.openTaskDialog, showToast: tasks.showToast,
+        subjects: () => tasks.SUBJECTS,
+      });
+      publishMod.init({
+        $, myTasks, showToast: tasks.showToast, saveTasks: tasks.saveTasks, renderAllTasks: tasks.renderAllTasks,
+        renderAnnouncements: announcements.renderAnnouncements, applyProgress: tasks.applyProgress,
+        setPublished, Task, setPage: nav.setPage,
+        syncCatalog,
+        canonicalSchedule, validateSchedule,
+        renderScheduleEditor: scheduleEditorMod.render,
+        renderScheduleView: () => calendar.renderCalendar(),
+        catalog: {
+          forPublish: () => (state.draftSubjects.length
+            ? state.draftSubjects
+            : (state.liveBoard && Array.isArray(state.liveBoard.subjects) ? state.liveBoard.subjects : [])),
+          unknownFor: (draftTasks, draftSched) => {
+            const source = state.draftSubjects.length
+              ? state.draftSubjects
+              : (state.liveBoard && Array.isArray(state.liveBoard.subjects) ? state.liveBoard.subjects : []);
+            const known = new Set(source.map((s) => s && s.code).filter(Boolean));
+            const missing = new Set();
+            for (const t of Array.isArray(draftTasks) ? draftTasks : []) {
+              const code = t && t.subject;
+              if (typeof code === 'string' && code !== '' && !known.has(code)) missing.add(code);
+            }
+            const slots = draftSched && Array.isArray(draftSched.slots) ? draftSched.slots : [];
+            for (const slot of slots) {
+              const isSubj = slot && (slot.kind === 'subject' || (!slot.kind && typeof slot.subject === 'string' && slot.subject.trim() !== ''));
+              if (!isSubj) continue;
+              if (typeof slot.subject === 'string' && slot.subject !== '' && !known.has(slot.subject)) missing.add(slot.subject);
+            }
+            return [...missing];
+          },
+        },
+        adoptInlineImages: noteImages.adoptInlineImages, rewriteNotes: noteImages.rewriteNotes, files: window.TTFiles,
+        armInlineConfirm: tasks.armInlineConfirm,
+      });
+      binMod.init({
+        myTasks,
+        Task,
+        saveTasks: tasks.saveTasks,
+        renderAllTasks: tasks.renderAllTasks,
+        confirmDialog: tasks.confirmDialog,
+      });
+      subjectsEditorMod.init({
+        syncCatalog: (list) => { syncCatalog(list); tasks.renderAllTasks(); scheduleEditorMod.render(); calendar.renderCalendar(); },
+        saveTasks: tasks.saveTasks,
+        referencedCodes: () => [...new Set([
+          ...myTasks.map((t) => t && t.subject),
+          ...state.publishedTasks.map((t) => t && t.subject),
+          ...(state.draftSchedule && Array.isArray(state.draftSchedule.slots) ? state.draftSchedule.slots : [])
+            .filter((s) => s && (s.kind === 'subject' || (!s.kind && s.subject)))
+            .map((s) => s.subject),
+          ...(state.publishedSchedule && Array.isArray(state.publishedSchedule.slots) ? state.publishedSchedule.slots : [])
+            .filter((s) => s && (s.kind === 'subject' || (!s.kind && s.subject)))
+            .map((s) => s.subject),
+        ].filter(Boolean))],
+        confirm: (message) => new Promise((resolve) => tasks.confirmDialog({
+          title: 'Apply subject preset?', message, okLabel: 'Apply preset',
+          onConfirm: () => resolve(true), onCancel: () => resolve(false),
+        })),
+        armInlineConfirm: tasks.armInlineConfirm,
+      });
+      scheduleEditorMod.init({
+        validateSchedule,
+        formatTime,
+        saveTasks: tasks.saveTasks,
+        renderScheduleView: () => calendar.renderCalendar(),
+        updateAdminBar: publishMod.updateAdminBar,
+        diffDraft: publishMod.diffDraft,
+        armInlineConfirm: tasks.armInlineConfirm,
+      });
+      adminMods = {
+        publish: publishMod,
+        quickAdd: quickAddMod,
+        bin: binMod,
+        subjectsEditor: subjectsEditorMod,
+        scheduleEditor: scheduleEditorMod,
+      };
+      return adminMods;
+    }).catch(() => {
+      adminModsPromise = null;
+      tasks.showToast('Could not load Admin tools — check your connection and try again.');
+      return null;
+    });
+  }
+  return adminModsPromise;
+}
 
-    forPublish: () => (state.draftSubjects.length
-      ? state.draftSubjects
-      : (state.liveBoard && Array.isArray(state.liveBoard.subjects) ? state.liveBoard.subjects : [])),
-    unknownFor: (draftTasks, draftSched) => {
-      const source = state.draftSubjects.length
-        ? state.draftSubjects
-        : (state.liveBoard && Array.isArray(state.liveBoard.subjects) ? state.liveBoard.subjects : []);
-      const known = new Set(source.map((s) => s && s.code).filter(Boolean));
-      const missing = new Set();
-      for (const t of Array.isArray(draftTasks) ? draftTasks : []) {
-        const code = t && t.subject;
-        if (typeof code === 'string' && code !== '' && !known.has(code)) missing.add(code);
-      }
-      const slots = draftSched && Array.isArray(draftSched.slots) ? draftSched.slots : [];
-      for (const slot of slots) {
-        const isSubj = slot && (slot.kind === 'subject' || (!slot.kind && typeof slot.subject === 'string' && slot.subject.trim() !== ''));
-        if (!isSubj) continue;
-        if (typeof slot.subject === 'string' && slot.subject !== '' && !known.has(slot.subject)) missing.add(slot.subject);
-      }
-      return [...missing];
-    },
-  },
-  adoptInlineImages: noteImages.adoptInlineImages, rewriteNotes: noteImages.rewriteNotes, files: window.TTFiles,
-  armInlineConfirm: tasks.armInlineConfirm,
-});
+function ensureTourModule() {
+  if (tourMod) return Promise.resolve(tourMod);
+  if (!tourModPromise) {
+    tourModPromise = import('./js/tour.js').then((mod) => {
+      mod.init({
+        $, STATUS_LABELS, STATUS_ORDER: tasks.STATUS_ORDER, createSubjectTag,
+        setPreview: publish.setPreview, setPage: nav.setPage, closeSettings: settings.closeSettings,
+      });
+      tourMod = mod;
+      return mod;
+    }).catch(() => {
+      tourModPromise = null;
+      tasks.showToast('Could not load Tutorial — check your connection and try again.');
+      return null;
+    });
+  }
+  return tourModPromise;
+}
+
+function ensureTransferModule() {
+  if (transferMod) return Promise.resolve(transferMod);
+  if (!transferModPromise) {
+    transferModPromise = import('./js/transfer.js').then((mod) => {
+      mod.init({
+        $, showToast: tasks.showToast, closeSettings: settings.closeSettings,
+        myTasks, applyProgress: tasks.applyProgress, saveTasks: tasks.saveTasks, renderAllTasks: tasks.renderAllTasks,
+        snapshot: publish.snapshot, restoreDraft: publish.restoreDraft, mergeProgress, Task, taskIdOk, STATUS_ORDER: tasks.STATUS_ORDER,
+      });
+      transferMod = mod;
+      return mod;
+    }).catch(() => {
+      transferModPromise = null;
+      tasks.showToast('Could not load Transfer — check your connection and try again.');
+      return null;
+    });
+  }
+  return transferModPromise;
+}
 
 dom.dialogDuplicate.addEventListener('click', () => {
   if (!state.currentTask || !isEditable(state.currentTask)) return;
@@ -729,16 +866,16 @@ insightsUi.init({
   reloadProgressFromStorage: tasks.reloadProgressFromStorage,
 });
 
-tour.init({
-  $, STATUS_LABELS, STATUS_ORDER: tasks.STATUS_ORDER, createSubjectTag,
-  setPreview: publish.setPreview, setPage: nav.setPage, closeSettings: settings.closeSettings,
+$('#settings-replay')?.addEventListener('click', async () => {
+  if (tourMod) return;
+  const mod = await ensureTourModule();
+  if (mod) { settings.closeSettings(); mod.startTour(); }
 });
 
-const INCOMING_TRANSFER = transfer.takeTransferToken();
-transfer.init({
-  $, showToast: tasks.showToast, closeSettings: settings.closeSettings,
-  myTasks, applyProgress: tasks.applyProgress, saveTasks: tasks.saveTasks, renderAllTasks: tasks.renderAllTasks,
-  snapshot: publish.snapshot, restoreDraft: publish.restoreDraft, mergeProgress, Task, taskIdOk, STATUS_ORDER: tasks.STATUS_ORDER,
+$('#settings-transfer')?.addEventListener('click', async () => {
+  if (transferMod) return;
+  const mod = await ensureTransferModule();
+  if (mod && dom.transferOverlay.hidden) mod.openTransfer();
 });
 
 const TRAP_SELECTORS = ['.confirm-overlay', '#notice-overlay', '#import-overlay', '#transfer-overlay', '#tour-overlay', '#quick-overlay', '#publish-overlay', '#history-overlay', '#insights-overlay', '#settings-overlay', '#task-dialog-overlay'];
@@ -791,9 +928,22 @@ function init() {
   setInterval(loadPublished, 300000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) loadPublished(); });
 
+  document.addEventListener('app:page-shown', (e) => {
+    if (e && e.detail && e.detail.page === 'calendar') {
+      ensureCalendarModules().then((m) => m && m.calendar.renderCalendar());
+    }
+  });
+
   nav.setPage(pageFromHash(window.location.hash, nav.NAV_PAGES, state.isAdmin), false);
-  if (INCOMING_TRANSFER) transfer.checkIncomingTransfer(INCOMING_TRANSFER);
-  else if (!tour.tourSeen()) tour.showTourCue();
+  if (hasTransferParam()) {
+    ensureTransferModule().then((mod) => {
+      if (!mod) return;
+      const token = mod.takeTransferToken();
+      if (token) mod.checkIncomingTransfer(token);
+    });
+  } else if (!tourSeenLocal()) {
+    ensureTourModule().then((mod) => mod && mod.showTourCue());
+  }
 
   setInterval(() => {
     const popoverOpen = state.statusPopoverEl && !state.statusPopoverEl.hidden;
@@ -805,55 +955,23 @@ function init() {
 async function start() {
   state.isAdmin = await checkAdmin();
   document.querySelector('#nav-admin').hidden = !state.isAdmin;
+  if (state.isAdmin) await ensureAdminModules();
   init();
-  bin.init({
-    myTasks,
-    Task,
-    saveTasks: tasks.saveTasks,
-    renderAllTasks: tasks.renderAllTasks,
-    confirmDialog: tasks.confirmDialog,
-  });
 
   const loadAdminPanels = () => {
-    if (!state.isAdmin || document.querySelector('#page-my-tasks').hidden) return;
-    bin.load();
-    subjectsEditor.render();
-    subjectsEditor.loadPresets();
-    scheduleEditor.render();
+    if (!state.isAdmin || !adminMods || document.querySelector('#page-my-tasks').hidden) return;
+    adminMods.bin.load();
+    adminMods.subjectsEditor.render();
+    adminMods.subjectsEditor.loadPresets();
+    adminMods.scheduleEditor.render();
   };
-  subjectsEditor.init({
-    syncCatalog: (list) => { syncCatalog(list); tasks.renderAllTasks(); scheduleEditor.render(); calendar.renderCalendar(); },
-    saveTasks: tasks.saveTasks,
-    referencedCodes: () => [...new Set([
-      ...myTasks.map((t) => t && t.subject),
-      ...state.publishedTasks.map((t) => t && t.subject),
-      ...(state.draftSchedule && Array.isArray(state.draftSchedule.slots) ? state.draftSchedule.slots : [])
-        .filter((s) => s && (s.kind === 'subject' || (!s.kind && s.subject)))
-        .map((s) => s.subject),
-      ...(state.publishedSchedule && Array.isArray(state.publishedSchedule.slots) ? state.publishedSchedule.slots : [])
-        .filter((s) => s && (s.kind === 'subject' || (!s.kind && s.subject)))
-        .map((s) => s.subject),
-    ].filter(Boolean))],
-    confirm: (message) => new Promise((resolve) => tasks.confirmDialog({
-      title: 'Apply subject preset?', message, okLabel: 'Apply preset',
-      onConfirm: () => resolve(true), onCancel: () => resolve(false),
-    })),
-    armInlineConfirm: tasks.armInlineConfirm,
-  });
-  scheduleEditor.init({
-    validateSchedule,
-    formatTime,
-    saveTasks: tasks.saveTasks,
-    renderScheduleView: () => calendar.renderCalendar(),
-    updateAdminBar: publish.updateAdminBar,
-    diffDraft: publish.diffDraft,
-    armInlineConfirm: tasks.armInlineConfirm,
-  });
-  document.addEventListener('app:page-shown', (e) => {
-    if (e && e.detail && e.detail.page === 'my-tasks') loadAdminPanels();
-  });
-  window.addEventListener('hashchange', loadAdminPanels);
-  if (state.isAdmin) setTimeout(loadAdminPanels, 0);
+  if (state.isAdmin) {
+    document.addEventListener('app:page-shown', (e) => {
+      if (e && e.detail && e.detail.page === 'my-tasks') loadAdminPanels();
+    });
+    window.addEventListener('hashchange', loadAdminPanels);
+    setTimeout(loadAdminPanels, 0);
+  }
 }
 
 if (document.readyState === 'loading') {
