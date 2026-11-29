@@ -224,7 +224,7 @@ async function copyTransferLink() {
   }
 }
 
-function openTransfer() {
+export function openTransfer() {
   closeSettings();
   dom.transferOverlay._returnFocus = document.activeElement;
   const chk = $('#transfer-include-draft');
