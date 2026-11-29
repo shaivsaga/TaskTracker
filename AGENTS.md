@@ -29,27 +29,12 @@ Never upgrade `[agent-test]` to `[live-test]`. Never fabricate test output. Alwa
   - **Do NOT use `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6.2-sol`, or any other Codex model unless explicitly prompted by Markus.**
 - **Approved Antigravity defaults:** `gemini-4-neon` (Orchestrator, Planner, Backend/DEEP, fallback review), `gemini-4-carbon` / `gemini-4-hydrogen` (Frontend/walkthroughs), `gemini-3.8-flash` (FAST scans, verification aggregation).
 
-## 4. Orchestration, Quality Gates & Benchmarks
+## 4. Verification Skills
 
-- **Primary orchestrator:** [.agents/skills/tt-orchestrator/SKILL.md](.agents/skills/tt-orchestrator/SKILL.md)
-- **Role prompts:** `.agents/agents/{orchestrator,architect-planner,frontend-engineer,backend-engineer,independent-reviewer,verification-engineer,technical-mentor}.md`
-- **Executable scripts:**
-  - `node .agents/workflows/classify-task.mjs --task "<summary>" [--files a,b | --git-diff] [--reviewer-model <id>]`
-  - `node .agents/workflows/verify-matrix.mjs [--base main] [--mode fast|standard|deep]`
-  - Non-ACP/IDE-only workflow: `.agents/workflows/orchestrate.py`
-  - Weekly telemetry: `node .agents/workflows/weekly-review-collect.mjs`
-- **Mandatory quality gates:**
-  - Complete tier-appropriate verification (`verify-matrix.mjs --mode <tier>`) MUST run **after the final code modification** before approval.
-  - Exhausting the review-cycle budget (FAST: 1, STANDARD: 2, DEEP: 3) with any unresolved `P0` or `P1` finding **blocks approval** (`BLOCKED / ESCALATED`).
-- **Verification skills:**
-  - UI/E2E (Firefox): [.agents/skills/verify-tasktracker/SKILL.md](.agents/skills/verify-tasktracker/SKILL.md)
-  - Formal sync protocol (TLC + PHP/JS replay): [.agents/skills/verify-board-sync/SKILL.md](.agents/skills/verify-board-sync/SKILL.md)
-- **Mentoring, review & V1 evidence:**
-  - [.agents/skills/tt-mentor/SKILL.md](.agents/skills/tt-mentor/SKILL.md)
-  - [.agents/skills/tt-weekly-review/SKILL.md](.agents/skills/tt-weekly-review/SKILL.md)
-  - [.agents/benchmarks/v1-2026-11-25/REPORT.md](.agents/benchmarks/v1-2026-11-25/REPORT.md)
+- **UI/E2E (Firefox):** [.agents/skills/verify-tasktracker/SKILL.md](.agents/skills/verify-tasktracker/SKILL.md)
+- **Formal sync protocol (TLC + PHP/JS replay):** [.agents/skills/verify-board-sync/SKILL.md](.agents/skills/verify-board-sync/SKILL.md)
 
 ## 5. Human Authority & Consent
 
-- **Mode-level consent:** Approving `STANDARD` or `DEEP` mode authorizes spawning that mode's defined agents within its fixed iteration budget. `FAST` mode stays single-agent (no subagents).
-- **Explicit approval always required before:** merging to `main`, deploying, touching production data or credentials, adding dependencies/paid services, destructive operations, creating recurring schedules, or changing orchestration rules.
+- **Subagents:** Ask Markus before spawning subagents; otherwise do not spawn them.
+- **Explicit approval always required before:** merging to `main`, deploying, touching production data or credentials, adding dependencies/paid services, destructive operations, or creating recurring schedules.
