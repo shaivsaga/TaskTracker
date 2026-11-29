@@ -34,7 +34,8 @@ It is also a project for my computer science studies, so the design choices belo
 - Set your own status on each task: Not started, In progress, or Done. Drag cards, or use the dropdown.
 - Completed tasks move to the Done page and can be reopened at any time; expired or closed tasks move to Past.
 - Filter by subject or search across tasks.
-- Month and week calendar views. On phones the month shows coloured dots with the selected day's tasks listed underneath, and the week is one row per day.
+- Month, week, and class schedule (timetable) views inside Calendar. On phones the month shows coloured dots with the selected day's tasks listed underneath, and the week is one row per day.
+- Local workload insights (deterministic due-pressure & schedule cues) with optional on-device activity history and shadow-mode Beta diagnostics.
 - Task notes with bold, italic, bullets, clickable links and images.
 - Open PDF, PPTX, DOCX, JPG and PNG files attached to a task.
 - Announcements pinned by the president.
@@ -171,9 +172,11 @@ nothing, even if it also did not fail.
 index.html        Markup for every page and dialog, plus the icon sprite
 styles.css        Design tokens, layout and both themes
 app.js            Application behavior: pages, dialogs, rendering, publishing
-js/               Feature modules: announcements, bin, calendar, dom, motion, nav,
-                  note-images, publish, quick-add, recovery, settings, state, store,
-                  subjects, subjects-editor, tasks, tour, transfer, update-notice, util
+js/               Feature modules: announcements, bin, calendar, dom, insights,
+                  insights-store, insights-ui, motion, nav, note-images, publish,
+                  quick-add, recovery, schedule, schedule-editor, settings, state,
+                  store, subjects, subjects-editor, tasks, tour, transfer,
+                  update-notice, util
 logic.js          Pure logic (dates, Task model, sorting, progress merge, sanitizers)
 attachments.js    File picker, image compression and upload
 qr-draw.js        Draws the transfer QR code
@@ -220,11 +223,11 @@ The PHP suite runs with `php tests/php/run.php` (with XAMPP, `C:\xampp\php\php.e
 - [x] Manage subjects from the admin area
 - [x] File uploads for PDFs and images on tasks
 - [x] Automated tests for the core logic
-- [ ] Planned: class timetable / schedule view inside Calendar — see [`docs/timetable-plan.md`](docs/timetable-plan.md)
+- [x] Class timetable / schedule view inside Calendar — see [`docs/timetable-plan.md`](docs/timetable-plan.md)
 - [x] A written, repeatable backup of the board and uploads ([docs/backup-restore.md](docs/backup-restore.md), [deploy/backup.sh](deploy/backup.sh))
 - [ ] Optimizing board: move big note bodies out of the board file (deferred behind reassessment triggers — see [`docs/adr/0009-local-insights-and-s1b-deferral.md`](docs/adr/0009-local-insights-and-s1b-deferral.md))
 - [x] Second section support — see [`docs/multi-section-plan.md`](docs/multi-section-plan.md) and [`docs/adr/0008-multi-section.md`](docs/adr/0008-multi-section.md)
-- [ ] Planned: in-app reminders and local workload insights (V1 deterministic baseline + opt-in local history) — see [`docs/insights-plan.md`](docs/insights-plan.md) and [`docs/adr/0009-local-insights-and-s1b-deferral.md`](docs/adr/0009-local-insights-and-s1b-deferral.md)
+- [x] In-app reminders and local workload insights (V1 deterministic baseline, opt-in local history, and shadow-mode adaptive evaluator) — see [`docs/insights-plan.md`](docs/insights-plan.md) and [`docs/adr/0009-local-insights-and-s1b-deferral.md`](docs/adr/0009-local-insights-and-s1b-deferral.md)
 
 ## Decision notes
 
