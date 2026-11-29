@@ -609,19 +609,19 @@ async function runFeature(feature, baseUrl, outDir, gdBase, ctx) {
       artifacts.push(donePng);
 
       await d.click(`#done-list .done-row[data-task-id="${targetId}"] button.text-button`);
-      const armed = await d.exec((id) => {
-        const b = document.querySelector(`#done-list .done-row[data-task-id="${id}"] button.text-button`);
-        return b ? { text: b.textContent.trim(), armed: b.dataset.armed } : null;
-      }, targetId);
-      await d.click(`#done-list .done-row[data-task-id="${targetId}"] button.text-button`);
       await d.waitFor((id) => !document.querySelector(`#done-list .done-row[data-task-id="${id}"]`), [targetId]);
       const reopened = await d.exec((id) => {
         const p = JSON.parse(localStorage.getItem('class_tasks_progress') || '{}');
-        return { rowGone: !document.querySelector(`#done-list .done-row[data-task-id="${id}"]`), status: p[id]?.status };
+        const toast = document.querySelector('#toast');
+        return {
+          rowGone: !document.querySelector(`#done-list .done-row[data-task-id="${id}"]`),
+          status: p[id]?.status,
+          hasUndo: !!toast && /undo/i.test(toast.textContent || ''),
+        };
       }, targetId);
-      check(feature, 'reopen-arms-then-restores',
-        armed?.text === 'Confirm?' && armed?.armed === '1' && reopened.rowGone && reopened.status === 'not_started',
-        `armed=${JSON.stringify(armed)} reopened=${JSON.stringify(reopened)}`);
+      check(feature, 'reopen-immediate-with-undo',
+        reopened.rowGone && reopened.status === 'not_started' && reopened.hasUndo,
+        `reopened=${JSON.stringify(reopened)}`);
       await recordErrors(d, 'desktop');
     });
     return;
