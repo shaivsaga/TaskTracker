@@ -469,3 +469,275 @@ export function summarizeActivityHistory(activity, nowSec) {
     recent7dTransitions,
   };
 }
+
+const BURST_WINDOW_SEC = 120;
+const GATE_MIN_CLEAN = 30;
+const GATE_MAX_BURST_RATE = 0.30;
+const GATE_MAX_MISSING_IN_PROGRESS_OVERDUE_RATE = 0.25;
+const GATE_MIN_T_STAT = 1.65;
+
+const clampNum = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+const sigmoidNum = (z) => 1 / (1 + Math.exp(-clampNum(z, -20, 20)));
+
+function medianNum(values) {
+  if (!values.length) return null;
+  const sorted = values.slice().sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+function heuristicLateProb(concurrent72h, hasDueTime, leadDays) {
+  let p = 0.14;
+  if (concurrent72h >= 3) p += 0.24;
+  else if (concurrent72h === 2) p += 0.13;
+  if (hasDueTime) p += 0.04;
+  if (leadDays <= 2) p += 0.14;
+  else if (leadDays <= 4) p += 0.05;
+  return clampNum(p, 0.04, 0.88);
+}
+
+/**
+ * Pure shadow-mode evaluator for adaptive late-risk gates + personal start windows.
+ * Diagnostic only: never mutates storage, never promotes automatically.
+ */
+export function evaluateShadowInsights(tasks, activity, nowMs) {
+  requireFiniteNumber(nowMs, 'evaluateShadowInsights requires a finite nowMs timestamp');
+  const empty = {
+    hasData: false,
+    gate: {
+      eligible: false,
+      reason: 'collecting',
+      nClean: 0,
+      nRequired: GATE_MIN_CLEAN,
+      burstRate: 0,
+      missingInProgressOverdueRate: 0,
+      tStat: 0,
+      meanBrierGain: 0,
+    },
+    startWindows: {
+      globalHours: null,
+      globalCount: 0,
+      bySubject: {},
+    },
+  };
+  if (!isPlainObject(activity) || activity.v !== ACTIVITY_SCHEMA_VERSION || !isPlainObject(activity.tasks)) {
+    return empty;
+  }
+
+  const taskById = new Map();
+  if (Array.isArray(tasks)) {
+    for (const task of tasks) {
+      if (task && typeof task === 'object' && task.id !== undefined && task.id !== null) {
+        taskById.set(String(task.id), task);
+      }
+    }
+  }
+
+  const rawStarts = [];
+  const completed = [];
+
+  for (const [id, rec] of Object.entries(activity.tasks)) {
+    if (!isPlainObject(rec)) continue;
+    const events = Array.isArray(rec.e)
+      ? rec.e
+        .filter((ev) => Array.isArray(ev) && ev.length >= 2 && isValidStatusCode(ev[0]) && Number.isFinite(ev[1]))
+        .sort((a, b) => a[1] - b[1])
+      : [];
+    if (!events.length) continue;
+
+    const task = taskById.get(id) || null;
+    const subject = (typeof rec.s === 'string' && rec.s)
+      || (task && typeof task.subject === 'string' ? task.subject : '');
+    const deadlineSec = Number.isFinite(rec.d)
+      ? rec.d
+      : (task ? (() => {
+        const parsed = parseTaskDeadline(task);
+        return parsed.deadlineMs !== null ? Math.floor(parsed.deadlineMs / 1000) : null;
+      })() : null);
+    if (!Number.isFinite(deadlineSec)) continue;
+
+    let firstInProgSec = null;
+    for (const [code, ts] of events) {
+      if (code === 1 && firstInProgSec === null) firstInProgSec = ts;
+    }
+
+    if (firstInProgSec !== null) {
+      rawStarts.push({ id, subject, deadlineSec, tsSec: firstInProgSec, isBurst: false });
+    }
+
+    const latest = events[events.length - 1];
+    if (latest[0] === 2) {
+      const doneSec = latest[1];
+      const hasDueTime = Boolean(task && typeof task.dueTime === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(task.dueTime));
+      const observedLate = doneSec > deadlineSec ? 1 : 0;
+      const leadDays = clampNum((deadlineSec - events[0][1]) / 86400, 1, 7);
+      completed.push({
+        id,
+        subject,
+        deadlineSec,
+        doneSec,
+        observedLate,
+        firstInProgSec,
+        hadInProgress: firstInProgSec !== null && doneSec - firstInProgSec >= BURST_WINDOW_SEC,
+        hasDueTime: hasDueTime ? 1 : 0,
+        leadDays,
+        isBurst: false,
+      });
+    }
+  }
+
+  // Flag multi-task 120s in_progress bursts so spam-starting doesn't skew start windows or hadInProgress
+  rawStarts.sort((a, b) => a.tsSec - b.tsSec || a.id.localeCompare(b.id));
+  const burstStartIds = new Set();
+  for (let i = 0; i < rawStarts.length; i++) {
+    for (let j = i - 1; j >= 0; j--) {
+      if (rawStarts[i].tsSec - rawStarts[j].tsSec > BURST_WINDOW_SEC) break;
+      rawStarts[i].isBurst = true;
+      rawStarts[j].isBurst = true;
+      burstStartIds.add(rawStarts[i].id);
+      burstStartIds.add(rawStarts[j].id);
+    }
+  }
+
+  const globalStarts = [];
+  const subjStarts = Object.create(null);
+  for (const st of rawStarts) {
+    if (st.isBurst || st.tsSec >= st.deadlineSec) continue;
+    const leadH = (st.deadlineSec - st.tsSec) / 3600;
+    if (leadH > 0 && leadH <= 14 * 24) {
+      globalStarts.push(leadH);
+      if (st.subject) {
+        if (!subjStarts[st.subject]) subjStarts[st.subject] = [];
+        subjStarts[st.subject].push(leadH);
+      }
+    }
+  }
+  for (const item of completed) {
+    if (burstStartIds.has(item.id)) item.hadInProgress = false;
+  }
+
+  // Sort completed tasks chronologically and flag 120s overdue Done catch-up bursts
+  completed.sort((a, b) => a.doneSec - b.doneSec || a.id.localeCompare(b.id));
+  for (let i = 0; i < completed.length; i++) {
+    if (!completed[i].observedLate) continue;
+    for (let j = i - 1; j >= 0; j--) {
+      if (completed[i].doneSec - completed[j].doneSec > BURST_WINDOW_SEC) break;
+      if (completed[j].observedLate) {
+        completed[i].isBurst = true;
+        completed[j].isBurst = true;
+      }
+    }
+  }
+
+  // Count 72h deadline concurrency across completed items
+  for (let i = 0; i < completed.length; i++) {
+    let conc = 1;
+    for (let j = 0; j < completed.length; j++) {
+      if (i !== j && Math.abs(completed[i].deadlineSec - completed[j].deadlineSec) <= 72 * 3600) {
+        conc++;
+      }
+    }
+    completed[i].concurrent72h = Math.min(3, conc);
+  }
+
+  // Strictly prequential shadow replay of hybrid_burst_downweight vs heuristic
+  let gSucc = 0;
+  let gTot = 0;
+  const subjStats = Object.create(null);
+  const concStats = Object.create(null);
+  const w = [0, 0, 0, 0];
+  let nClean = 0;
+  let nBurst = 0;
+  let nOverdueObs = 0;
+  let nMissingInProgOverdue = 0;
+  const shadowDiffs = [];
+
+  for (const item of completed) {
+    const pHeur = heuristicLateProb(item.concurrent72h, item.hasDueTime, item.leadDays);
+    const gMean = (2 + gSucc) / (8 + gTot);
+    const s = subjStats[item.subject] || { succ: 0, tot: 0 };
+    const sMean = (4 * gMean + s.succ) / (4 + s.tot);
+    const ck = String(item.concurrent72h);
+    const c = concStats[ck] || { succ: 0, tot: 0 };
+    const cMean = (4 * gMean + c.succ) / (4 + c.tot);
+    const eb = clampNum(0.5 * sMean + 0.5 * cMean, 0.02, 0.98);
+    const x = [1, item.concurrent72h - 1.5, item.hasDueTime - 0.5, (item.leadDays - 3.5) / 2.5];
+    const z = Math.log(eb / (1 - eb)) + w[0] * x[0] + w[1] * x[1] + w[2] * x[2] + w[3] * x[3];
+    const learned = clampNum(sigmoidNum(z), 0.03, 0.95);
+    const blendH = 8 / (nClean + 8);
+    const pHyb = blendH * pHeur + (1 - blendH) * learned;
+
+    if (item.isBurst) nBurst++;
+    if (item.observedLate) {
+      nOverdueObs++;
+      if (!item.hadInProgress) nMissingInProgOverdue++;
+    }
+    if (item.isBurst) continue;
+
+    const weight = item.observedLate && !item.hadInProgress ? 0.35 : 1.0;
+    if (weight === 1.0) {
+      nClean++;
+      shadowDiffs.push((pHeur - item.observedLate) ** 2 - (pHyb - item.observedLate) ** 2);
+    }
+
+    gSucc += weight * item.observedLate;
+    gTot += weight;
+    if (!subjStats[item.subject]) subjStats[item.subject] = { succ: 0, tot: 0 };
+    subjStats[item.subject].succ += weight * item.observedLate;
+    subjStats[item.subject].tot += weight;
+    if (!concStats[ck]) concStats[ck] = { succ: 0, tot: 0 };
+    concStats[ck].succ += weight * item.observedLate;
+    concStats[ck].tot += weight;
+
+    const lr = 0.08 * weight;
+    const err = pHyb - item.observedLate;
+    for (let k = 0; k < 4; k++) {
+      w[k] = w[k] * 0.995 - lr * (err * x[k] + 0.02 * w[k]);
+    }
+  }
+
+  const burstRate = completed.length ? nBurst / completed.length : 0;
+  const missingInProgressOverdueRate = nOverdueObs ? nMissingInProgOverdue / nOverdueObs : 0;
+  let meanBrierGain = 0;
+  let tStat = 0;
+  if (shadowDiffs.length >= 2) {
+    meanBrierGain = shadowDiffs.reduce((a, b) => a + b, 0) / shadowDiffs.length;
+    const variance = shadowDiffs.reduce((a, b) => a + (b - meanBrierGain) ** 2, 0) / (shadowDiffs.length - 1);
+    const se = Math.sqrt(variance / shadowDiffs.length);
+    tStat = se > 1e-9 ? meanBrierGain / se : 0;
+  }
+
+  const noisyTaps = burstRate > GATE_MAX_BURST_RATE
+    || missingInProgressOverdueRate > GATE_MAX_MISSING_IN_PROGRESS_OVERDUE_RATE;
+  const eligible = nClean >= GATE_MIN_CLEAN && !noisyTaps && tStat >= GATE_MIN_T_STAT;
+  const reason = eligible
+    ? 'ready'
+    : (noisyTaps ? 'noisy_taps' : (nClean < GATE_MIN_CLEAN ? 'collecting' : 'baseline_better'));
+
+  const bySubject = {};
+  for (const [subj, vals] of Object.entries(subjStarts)) {
+    if (vals.length >= 3) {
+      bySubject[subj] = { hours: Math.round(medianNum(vals) * 10) / 10, count: vals.length };
+    }
+  }
+  const globalHours = globalStarts.length >= 5 ? Math.round(medianNum(globalStarts) * 10) / 10 : null;
+
+  return {
+    hasData: completed.length > 0 || globalStarts.length > 0,
+    gate: {
+      eligible,
+      reason,
+      nClean,
+      nRequired: GATE_MIN_CLEAN,
+      burstRate: Math.round(burstRate * 1000) / 1000,
+      missingInProgressOverdueRate: Math.round(missingInProgressOverdueRate * 1000) / 1000,
+      tStat: Math.round(tStat * 100) / 100,
+      meanBrierGain: Math.round(meanBrierGain * 10000) / 10000,
+    },
+    startWindows: {
+      globalHours,
+      globalCount: globalStarts.length,
+      bySubject,
+    },
+  };
+}

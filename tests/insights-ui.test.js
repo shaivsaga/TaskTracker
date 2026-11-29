@@ -598,3 +598,27 @@ test('degraded-storage and pending-cleanup warnings always override stale non-wa
   mode.failRemove = false;
   h.controller.dispose();
 });
+
+test('insights overlay renders quiet shadow diagnostics only when opted in with activity data', () => {
+  const { storage } = makeStorage();
+  const keys = insightsKeysFor('');
+  const baseSec = Math.floor(Date.UTC(2026, 10, 1) / 1000);
+  storage.setItem(keys.prefs, JSON.stringify({ v: 1, showInsights: true, activityOptIn: true }));
+  storage.setItem(keys.activity, JSON.stringify({
+    v: 1,
+    tasks: {
+      m1: { s: 'MATH', d: baseSec + 86400 * 2, r: 0, e: [[1, baseSec + 86400 * 1], [2, baseSec + 86400 * 2 - 3600]], lastSec: baseSec + 86400 * 2 - 3600 },
+      m2: { s: 'MATH', d: baseSec + 86400 * 4, r: 0, e: [[1, baseSec + 86400 * 3], [2, baseSec + 86400 * 4 - 3600]], lastSec: baseSec + 86400 * 4 - 3600 },
+      m3: { s: 'MATH', d: baseSec + 86400 * 6, r: 0, e: [[1, baseSec + 86400 * 5], [2, baseSec + 86400 * 6 - 3600]], lastSec: baseSec + 86400 * 6 - 3600 },
+    },
+  }));
+  const h = makeHarness({
+    tasks: [makeTask('w1', '2026-11-12')],
+    storage,
+    nowMs: Date.UTC(2026, 10, 8, 12, 0, 0),
+  });
+  h.controller.openInsights();
+  assert.match(h.uiDom.insightsActivityContent.textContent, /Typical start: MATH ~24h before due/);
+  assert.match(h.uiDom.insightsActivityContent.textContent, /Adaptive shadow: collecting \(3\/30 clean tasks\)/);
+  h.controller.dispose();
+});
