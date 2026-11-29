@@ -8,6 +8,7 @@ import { Task, makeDate } from '../logic.js';
 import { keysForSection } from '../js/util.js';
 import {
   analyzeWorkload,
+  evaluateShadowInsights,
   explainTaskIndicator,
   summarizeActivityHistory,
 } from '../js/insights.js';
@@ -616,20 +617,94 @@ test('storage fault matrix: SecurityError, QuotaExceededError 50%-prune retry & 
   assert.deepEqual(Object.keys(remaining.tasks), ['live1']);
 });
 
-test('js/insights.js and js/insights-store.js keep PR 4 predictor, shadow evaluation, and experimental toggle out of PR 2', () => {
-  for (const rel of ['js/insights.js', 'js/insights-store.js']) {
-    const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
-    for (const forbidden of [
-      /hybrid_burst/i,
-      /EmpiricalBayes/i,
-      /shadowEval/i,
-      /\bbrier\b/i,
-      /adaptiveBeta/i,
-      /\blogistic\b/i,
-      /\btStat\b/,
-      /experimentalToggle/i,
-    ]) {
-      assert.equal(forbidden.test(src), false, `PR 2 ${rel} must not contain ${forbidden}`);
-    }
+test('js/insights-store.js keeps experimental toggles and model state out of storage', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'js/insights-store.js'), 'utf8');
+  for (const forbidden of [
+    /hybrid_burst/i,
+    /adaptiveBeta/i,
+    /experimentalToggle/i,
+    /\btStat\b/,
+  ]) {
+    assert.equal(forbidden.test(src), false, `js/insights-store.js must not contain ${forbidden}`);
   }
+});
+
+test('evaluateShadowInsights requires finite nowMs and handles empty/invalid activity', () => {
+  assert.throws(() => evaluateShadowInsights([], null, NaN), TypeError);
+  const empty = evaluateShadowInsights([], null, Date.UTC(2026, 10, 29));
+  assert.equal(empty.hasData, false);
+  assert.equal(empty.gate.eligible, false);
+  assert.equal(empty.gate.reason, 'collecting');
+  assert.equal(empty.startWindows.globalHours, null);
+  assert.deepEqual(empty.startWindows.bySubject, {});
+});
+
+test('evaluateShadowInsights learns personal start windows and pauses on noisy overdue bursts', () => {
+  const baseSec = Math.floor(Date.UTC(2026, 10, 1) / 1000);
+  // 5 tasks with clean in_progress starts (3 MATH @ ~24h, 2 ENG @ ~10h), plus 2 overdue burst taps
+  const activity = {
+    v: 1,
+    tasks: {
+      m1: { s: 'MATH', d: baseSec + 86400 * 2, r: 0, e: [[1, baseSec + 86400 * 1], [2, baseSec + 86400 * 2 - 3600]], lastSec: baseSec + 86400 * 2 - 3600 },
+      m2: { s: 'MATH', d: baseSec + 86400 * 4, r: 0, e: [[1, baseSec + 86400 * 3], [2, baseSec + 86400 * 4 - 3600]], lastSec: baseSec + 86400 * 4 - 3600 },
+      m3: { s: 'MATH', d: baseSec + 86400 * 6, r: 0, e: [[1, baseSec + 86400 * 5], [2, baseSec + 86400 * 6 - 3600]], lastSec: baseSec + 86400 * 6 - 3600 },
+      e1: { s: 'ENG', d: baseSec + 86400 * 8, r: 0, e: [[1, baseSec + 86400 * 8 - 36000], [2, baseSec + 86400 * 8 - 3600]], lastSec: baseSec + 86400 * 8 - 3600 },
+      e2: { s: 'ENG', d: baseSec + 86400 * 10, r: 0, e: [[1, baseSec + 86400 * 10 - 36000], [2, baseSec + 86400 * 10 - 3600]], lastSec: baseSec + 86400 * 10 - 3600 },
+      // Two overdue Done taps 60s apart without prior in_progress (batch cleaner burst)
+      b1: { s: 'HIST', d: baseSec + 86400 * 11, r: 0, e: [[2, baseSec + 86400 * 12]], lastSec: baseSec + 86400 * 12 },
+      b2: { s: 'HIST', d: baseSec + 86400 * 11, r: 0, e: [[2, baseSec + 86400 * 12 + 60]], lastSec: baseSec + 86400 * 12 + 60 },
+    },
+  };
+  const res = evaluateShadowInsights([], activity, Date.UTC(2026, 10, 29));
+  assert.equal(res.hasData, true);
+  assert.equal(res.startWindows.bySubject.MATH.hours, 24);
+  assert.equal(res.startWindows.bySubject.MATH.count, 3);
+  assert.equal(res.startWindows.bySubject.ENG, undefined); // needs >= 3 per subject
+  assert.equal(res.startWindows.globalHours, 24);
+  assert.equal(res.gate.eligible, false);
+  assert.equal(res.gate.reason, 'noisy_taps');
+  assert.equal(res.gate.nClean, 5); // 2 burst taps excluded
+  assert.ok(res.gate.missingInProgressOverdueRate > 0.25);
+});
+
+test('evaluateShadowInsights marks gate eligible on >=30 clean tasks with strong subject signal', () => {
+  const baseSec = Math.floor(Date.UTC(2026, 9, 1) / 1000);
+  const tasksMap = {};
+  for (let i = 0; i < 40; i++) {
+    const dueSec = baseSec + (i + 1) * 86400 * 2;
+    const isHard = i % 2 === 0;
+    const subj = isHard ? 'MATH' : 'ENG';
+    const startSec = dueSec - (isHard ? 12 * 3600 : 36 * 3600);
+    const doneSec = isHard ? dueSec + 7200 : dueSec - 3600; // MATH always late, ENG always on time
+    tasksMap[`t${i}`] = { s: subj, d: dueSec, r: 0, e: [[1, startSec], [2, doneSec]], lastSec: doneSec };
+  }
+  const res = evaluateShadowInsights([], { v: 1, tasks: tasksMap }, Date.UTC(2026, 11, 20));
+  assert.equal(res.gate.nClean, 40);
+  assert.equal(res.gate.burstRate, 0);
+  assert.equal(res.gate.missingInProgressOverdueRate, 0);
+  assert.ok(res.gate.tStat >= 1.65, `expected tStat >= 1.65, got ${res.gate.tStat}`);
+  assert.equal(res.gate.eligible, true);
+  assert.equal(res.gate.reason, 'ready');
+  assert.equal(res.startWindows.bySubject.MATH.hours, 12);
+  assert.equal(res.startWindows.bySubject.ENG.hours, 36);
+});
+
+test('evaluateShadowInsights ignores in_progress bursts and rapid in_progress->done overdue taps', () => {
+  const baseSec = Math.floor(Date.UTC(2026, 10, 1) / 1000);
+  const activity = {
+    v: 1,
+    tasks: {
+      // 3 spam-clicked in_progress starts within 60s on upcoming MATH tasks
+      s1: { s: 'MATH', d: baseSec + 86400 * 3, r: 0, e: [[1, baseSec + 100]], lastSec: baseSec + 100 },
+      s2: { s: 'MATH', d: baseSec + 86400 * 4, r: 0, e: [[1, baseSec + 130]], lastSec: baseSec + 130 },
+      s3: { s: 'MATH', d: baseSec + 86400 * 5, r: 0, e: [[1, baseSec + 160]], lastSec: baseSec + 160 },
+      // Overdue task clicked in_progress 5s before done (not a real prior start)
+      q1: { s: 'ENG', d: baseSec + 86400 * 2, r: 0, e: [[1, baseSec + 86400 * 3], [2, baseSec + 86400 * 3 + 5]], lastSec: baseSec + 86400 * 3 + 5 },
+    },
+  };
+  const res = evaluateShadowInsights([], activity, Date.UTC(2026, 10, 29));
+  assert.equal(res.startWindows.bySubject.MATH, undefined);
+  assert.equal(res.startWindows.globalCount, 0);
+  assert.equal(res.gate.missingInProgressOverdueRate, 1);
+  assert.equal(res.gate.reason, 'noisy_taps');
 });

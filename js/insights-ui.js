@@ -1,7 +1,7 @@
 import { dom } from './dom.js';
 import { currentSection, keysForSection, plural, sectionKey } from './util.js';
 import { openOverlay, hideOverlay } from './motion.js';
-import { analyzeWorkload, explainTaskIndicator, summarizeActivityHistory } from './insights.js';
+import { analyzeWorkload, evaluateShadowInsights, explainTaskIndicator, summarizeActivityHistory } from './insights.js';
 import {
   clearActivityHistory,
   createInsightsRuntimeState,
@@ -146,7 +146,15 @@ export function createInsightsController() {
     }
   }
 
-  function renderActivitySection(elFactory, opts, prefs, st, storageTarget) {
+  function formatLeadHours(hours) {
+    if (hours >= 36) {
+      const days = Math.round((hours / 24) * 10) / 10;
+      return `~${days}d`;
+    }
+    return `~${Math.round(hours)}h`;
+  }
+
+  function renderActivitySection(elFactory, opts, prefs, st, storageTarget, allTasks = []) {
     const host = uiDom.insightsActivityContent;
     if (!host) return;
     host.textContent = '';
@@ -224,6 +232,33 @@ export function createInsightsController() {
       parts.push(`${plural(summary.recent7dTransitions, 'change')} in the last 7 days`);
       if (summary.reopenCount > 0) parts.push(`${plural(summary.reopenCount, 'reopen')}`);
       host.appendChild(elFactory('p', 'insights-note', `${parts.join(' · ')}.`));
+    }
+
+    const shadow = evaluateShadowInsights(allTasks, act, clock());
+    if (shadow.hasData) {
+      const diagParts = [];
+      const subjEntries = Object.entries(shadow.startWindows.bySubject)
+        .sort((a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0]))
+        .slice(0, 2);
+      if (shadow.startWindows.globalHours !== null || subjEntries.length > 0) {
+        const base = shadow.startWindows.globalHours !== null
+          ? `${formatLeadHours(shadow.startWindows.globalHours)} before due`
+          : '';
+        const subjStr = subjEntries.map(([s, v]) => `${s} ${formatLeadHours(v.hours)}`).join(', ');
+        const detail = base && subjStr ? `${base} (${subjStr})` : (base || `${subjStr} before due`);
+        diagParts.push(`Typical start: ${detail}`);
+      }
+      const g = shadow.gate;
+      if (g.reason === 'ready') {
+        diagParts.push(`Adaptive shadow: ready (${g.nClean} clean tasks, t=${g.tStat})`);
+      } else if (g.reason === 'noisy_taps') {
+        diagParts.push('Adaptive shadow: paused (batch or late taps)');
+      } else if (g.reason === 'baseline_better') {
+        diagParts.push(`Adaptive shadow: keeping baseline (${g.nClean} clean tasks)`);
+      } else {
+        diagParts.push(`Adaptive shadow: collecting (${g.nClean}/${g.nRequired} clean tasks)`);
+      }
+      host.appendChild(elFactory('p', 'insights-note', `${diagParts.join(' · ')}.`));
     }
   }
 
@@ -310,7 +345,7 @@ export function createInsightsController() {
       }
     }
 
-    renderActivitySection(elFactory, opts, currentPrefs, st, storageTarget);
+    renderActivitySection(elFactory, opts, currentPrefs, st, storageTarget, allTasks);
   }
 
   function paintSegGroup(container, attrName, activeVal) {
