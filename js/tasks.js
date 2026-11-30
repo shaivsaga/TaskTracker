@@ -305,21 +305,11 @@ function createTaskCard(task, catalogList = state.catalog, opts = null) {
 
   const indicators = createTaskIndicators(task);
   const dueText = task.dueDate ? (task.status === 'done' ? task.getDueDateDisplay() : task.getDueLabel()) : '';
-  let insightCue = null;
-  if (opts && opts.showInsights) {
-    try { insightCue = insightsUi?.getTaskCue?.(task, dueText) || null; } catch (e) {}
-  }
-  if (task.subject || task.dueDate || indicators || insightCue) {
+  if (task.subject || task.dueDate || indicators) {
     const footer = document.createElement('div');
     footer.className = 'task-card-footer';
     if (task.subject) footer.appendChild(createSubjectTag(task.subject, catalogList));
     if (indicators) footer.appendChild(indicators);
-    if (insightCue) {
-      const cueEl = document.createElement('span');
-      cueEl.className = 'task-insight-cue';
-      cueEl.textContent = insightCue;
-      footer.appendChild(cueEl);
-    }
     if (task.dueDate) {
       const diff = dayDiff(task.getDeadline());
       const isDone = task.status === 'done';
@@ -557,11 +547,11 @@ export function renderClassTasks() {
   const visible = searched.filter(matchesClassFilters);
   boardTasks.forEach((task) => {
     const col = board.querySelector(`.kanban-column[data-status="${STATUS_TO_COLUMN[task.status] || 'todo'}"] .column-content`);
-    if (col) col.appendChild(createTaskCard(task, liveCat, { showInsights: true }));
+    if (col) col.appendChild(createTaskCard(task, liveCat));
   });
   board.querySelectorAll('.kanban-column').forEach(updateColumn);
 
-  dom.classListEl.replaceChildren(...bucketed(visible, (t) => classUrgencyBucket(t), (b) => CLASS_BUCKET_LABELS[b] || '', (t) => createTaskRow(t, liveCat, { showInsights: true })));
+  dom.classListEl.replaceChildren(...bucketed(visible, (t) => classUrgencyBucket(t), (b) => CLASS_BUCKET_LABELS[b] || '', (t) => createTaskRow(t, liveCat)));
   if (!visible.length) {
     const none = document.createElement('p');
     none.className = 'list-empty';
@@ -967,16 +957,6 @@ function createTaskRow(task, catalogList = state.catalog, opts = null) {
 
   const soon = !!task.dueDate && task.status !== 'done' && !overdue && dayDiff(task.getDeadline()) <= 3;
   const dueText = task.dueDate ? (task.status === 'done' ? task.getDueDateDisplay() : task.getDueLabel()) : '';
-  let insightCue = null;
-  if (opts && opts.showInsights) {
-    try { insightCue = insightsUi?.getTaskCue?.(task, dueText) || null; } catch (e) {}
-  }
-  if (insightCue) {
-    const cueEl = document.createElement('span');
-    cueEl.className = 'task-insight-cue';
-    cueEl.textContent = insightCue;
-    main.appendChild(cueEl);
-  }
   const due = createRowDate(
     dueText,
     task.dueDate ? (overdue ? 'alarm-clock' : 'calendar') : ''

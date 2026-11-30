@@ -319,10 +319,6 @@ test('default state enables deterministic insights, keeps activity disabled with
 
   assert.equal(h.uiDom.mineInsightsBtn.hidden, false);
   assert.equal(h.uiDom.mineInsightsDot.hidden, false);
-  assert.equal(h.controller.getTaskCue(tasks[0], 'Nov 12'), '2 due Nov 12');
-  assert.equal(h.controller.getTaskCue(tasks[1], 'Nov 12'), '2 due Nov 12');
-  assert.equal(h.controller.getTaskCue(tasks[2], 'Nov 16'), null);
-  assert.equal(h.controller.getTaskCue(tasks[3], 'Overdue'), null);
   assert.equal(data.has(keys.activity), false);
 
   const recRes = h.controller.recordTransition(tasks[0], 'in_progress');
@@ -377,12 +373,10 @@ test('three separate settings controls: opt-in recording, show/hide keeping hist
 
   h.buttons.showOffBtn.dispatchEvent({ type: 'click', target: h.buttons.showOffBtn });
   assert.equal(h.uiDom.mineInsightsBtn.hidden, true);
-  assert.equal(h.controller.getTaskCue(tasks[0], 'Nov 12'), null);
   assert.ok(readActivityHistory({ storage, section: '' })?.tasks?.t1);
 
   h.buttons.showOnBtn.dispatchEvent({ type: 'click', target: h.buttons.showOnBtn });
   assert.equal(h.uiDom.mineInsightsBtn.hidden, false);
-  assert.equal(h.controller.getTaskCue(tasks[0], 'Nov 12'), '2 due Nov 12');
 
   h.uiDom.insightsClearStart.dispatchEvent({ type: 'click', target: h.uiDom.insightsClearStart });
   assert.equal(h.uiDom.insightsClearConfirm.hidden, false);
@@ -407,7 +401,6 @@ test('degraded blocked storage keeps deterministic insights active and disables 
   });
 
   assert.equal(h.uiDom.mineInsightsBtn.hidden, false);
-  assert.equal(h.controller.getTaskCue({ id: 'a1' }, ''), '2 due Nov 12');
 
   h.controller.openInsights(h.uiDom.mineInsightsBtn);
   assert.equal(h.uiDom.insightsDegradedBanner.hidden, false);
@@ -490,7 +483,6 @@ test('cross-tab storage event refreshes displayed cues, prefs, history, and prog
   h.win.dispatchStorage(keys.prefs);
   assert.equal(h.uiDom.insightsOverlay.hidden, true);
   assert.equal(h.uiDom.mineInsightsBtn.hidden, true);
-  assert.equal(h.controller.getTaskCue(tasks[0], 'Nov 12'), null);
 
   h.win.dispatchStorage('b_class_tasks_progress');
   assert.ok(h.counts().progressReloads >= 1);

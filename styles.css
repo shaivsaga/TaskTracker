@@ -1279,8 +1279,6 @@ kbd { padding: 0 4px; border: 1px solid var(--mu); border-bottom-width: 2px; bac
 .mine-insights-btn { flex: none; margin-left: auto; min-width: 44px; min-height: 44px; padding: 0 12px; gap: 6px; font-size: 12px; line-height: 16px; }
 .mine-insights-dot { width: 8px; height: 8px; flex: none; background: var(--ac); }
 .mine-insights-dot.is-urgent { background: var(--wn); }
-.task-insight-cue { display: inline-flex; align-items: center; flex: none; max-width: 100%; min-height: 24px; padding: 0 6px; border: 1px solid var(--ln); background: var(--sf2); color: var(--mu); font-size: 12px; font-weight: 600; line-height: 16px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.task-row:hover .task-insight-cue, .task-row:active .task-insight-cue { background: var(--sf); }
 .insights-body { gap: 16px; }
 .insights-section { display: grid; gap: 8px; min-width: 0; }
 .insights-list, .insights-subjects { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
@@ -1308,8 +1306,6 @@ kbd { padding: 0 4px; border: 1px solid var(--mu); border-bottom-width: 2px; bac
 @media (max-width: 719px) {
   .mine-summary { gap: 8px; }
   .mine-insights-btn { padding: 0 6px; gap: 4px; }
-  .task-row-main:has(.task-insight-cue) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; }
-  .task-row-main .task-insight-cue { grid-column: 1 / -1; justify-self: start; }
   .insights-stats { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 374px) {

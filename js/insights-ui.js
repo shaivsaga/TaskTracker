@@ -1,7 +1,7 @@
 import { dom } from './dom.js';
 import { currentSection, keysForSection, plural, sectionKey } from './util.js';
 import { openOverlay, hideOverlay } from './motion.js';
-import { analyzeWorkload, evaluateShadowInsights, explainTaskIndicator, summarizeActivityHistory } from './insights.js';
+import { analyzeWorkload, evaluateShadowInsights, summarizeActivityHistory } from './insights.js';
 import {
   clearActivityHistory,
   createInsightsRuntimeState,
@@ -577,15 +577,6 @@ export function createInsightsController() {
     }
   }
 
-  function getTaskCue(taskObj, existingPillText = '') {
-    try {
-      if (!effectiveShowValue(currentPrefs) || !currentWorkload) return null;
-      return explainTaskIndicator(taskObj, currentWorkload, existingPillText);
-    } catch (e) {
-      return null;
-    }
-  }
-
   function recordTransition(taskObj, status) {
     try {
       if (!taskObj || typeof taskObj !== 'object' || taskObj.id === undefined || taskObj.id === null) return null;
@@ -733,7 +724,6 @@ export function createInsightsController() {
     refresh,
     syncSettings: () => syncSettings({ resetConfirm: true }),
     syncButton: syncMineButton,
-    getTaskCue,
     recordTransition,
     handleStorageDegraded,
     handleStorageEvent,

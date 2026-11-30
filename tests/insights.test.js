@@ -9,7 +9,6 @@ import { keysForSection } from '../js/util.js';
 import {
   analyzeWorkload,
   evaluateShadowInsights,
-  explainTaskIndicator,
   summarizeActivityHistory,
 } from '../js/insights.js';
 import {
@@ -147,9 +146,6 @@ test('analyzeWorkload excludes done, closed, expired, and malformed tasks with i
     { subject: 'CS', openCount: 2, overdueCount: 1, dueSoonCount: 1 },
     { subject: '', openCount: 1, overdueCount: 0, dueSoonCount: 0 },
   ]);
-  assert.equal(explainTaskIndicator(tasks[3], w), null);
-  assert.equal(explainTaskIndicator(tasks[7], w), null);
-  assert.equal(explainTaskIndicator(tasks[9], w), null);
 });
 
 test('analyzeWorkload uses range endDate, builds same-day and bounded 48h clusters without chaining, and labels future vs near clusters accurately', () => {
@@ -179,76 +175,37 @@ test('analyzeWorkload uses range endDate, builds same-day and bounded 48h cluste
   assert.equal(w.taskMetaById.w3.rolling48hCount, 2);
   assert.equal(w.taskMetaById.solo.rolling48hCount, 1);
 
-  assert.equal(explainTaskIndicator(tasks[0], w), '2 due Dec 4');
-  assert.equal(explainTaskIndicator(tasks[1], w), '2 due Dec 4');
-  assert.equal(explainTaskIndicator(tasks[2], w), '2 due Dec 8–10');
-  assert.equal(explainTaskIndicator(tasks[3], w), '2 due Dec 8–10');
-  assert.equal(explainTaskIndicator(tasks[4], w), '2 due Dec 10–12');
-  assert.equal(explainTaskIndicator(tasks[5], w), null, 'standalone task returns null');
-
   const rollNotices = w.notices.filter((n) => n.kind === 'rolling_48h_cluster');
   assert.deepEqual(rollNotices.map((n) => n.text), ['2 tasks due Dec 8–10', '2 tasks due Dec 10–12']);
 });
 
-test('distant future rolling-48h clusters use date-range cues while immediate clusters within 48h of now use 48h wording', () => {
+test('distant future rolling-48h clusters use date-range notices while immediate clusters within 48h of now use 48h wording', () => {
   const nowMs = new Date(2026, 11, 1, 9, 0, 0).getTime(); // Dec 1 2026 09:00 local
 
   // Regression: two tasks 3 weeks in the future within 48h of each other
   const farA = makeTask({ id: 'far-a', dueDate: makeDate(2026, 11, 22), dueTime: '10:00' });
   const farB = makeTask({ id: 'far-b', dueDate: makeDate(2026, 11, 23), dueTime: '18:00' });
   const wFar = analyzeWorkload([farA, farB], null, nowMs);
-  assert.equal(explainTaskIndicator(farA, wFar), '2 due Dec 22–23');
-  assert.equal(explainTaskIndicator(farB, wFar), '2 due Dec 22–23');
   assert.equal(wFar.notices.find((n) => n.kind === 'rolling_48h_cluster')?.text, '2 tasks due Dec 22–23');
 
   // Cross-year future rolling cluster
   const nyA = makeTask({ id: 'ny-a', dueDate: makeDate(2026, 11, 31), dueTime: '18:00' });
   const nyB = makeTask({ id: 'ny-b', dueDate: makeDate(2027, 0, 1), dueTime: '18:00' });
   const wCrossYear = analyzeWorkload([nyA, nyB], null, nowMs);
-  assert.equal(explainTaskIndicator(nyA, wCrossYear), '2 due Dec 31, 2026–Jan 1, 2027');
+  assert.equal(wCrossYear.notices.find((n) => n.kind === 'rolling_48h_cluster')?.text, '2 tasks due Dec 31, 2026–Jan 1, 2027');
 
   // Genuine immediate rolling 48h cluster (latest deadline <= nowMs + 48h)
   const nearA = makeTask({ id: 'near-a', dueDate: makeDate(2026, 11, 1), dueTime: '20:00' });
   const nearB = makeTask({ id: 'near-b', dueDate: makeDate(2026, 11, 2), dueTime: '18:00' });
   const wNear = analyzeWorkload([nearA, nearB], null, nowMs);
-  assert.equal(explainTaskIndicator(nearA, wNear), '2 due in 48h');
-  assert.equal(explainTaskIndicator(nearB, wNear), '2 due in 48h');
   assert.equal(wNear.notices.find((n) => n.kind === 'rolling_48h_cluster')?.text, '2 tasks due within 48h');
-});
-
-test('explainTaskIndicator returns null for standalone tasks and satisfies semantic non-duplication against Task.getDueLabel', () => {
-  const realToday = new Date();
-  const baseMs = new Date(realToday.getFullYear(), realToday.getMonth(), realToday.getDate(), 10, 0, 0).getTime();
-  const targetPlus5 = new Date(realToday.getFullYear(), realToday.getMonth(), realToday.getDate() + 5);
-  const targetPlus1 = new Date(realToday.getFullYear(), realToday.getMonth(), realToday.getDate() + 1);
-  const targetTomorrow = new Date(realToday.getFullYear(), realToday.getMonth(), realToday.getDate() + 1);
-
-  const soloTomorrow = makeTask({ id: 'solo-tmr', dueDate: targetTomorrow });
-  const clusterA = makeTask({ id: 'c1', dueDate: targetPlus5 });
-  const clusterB = makeTask({ id: 'c2', dueDate: targetPlus5 });
-  const nearToday = makeTask({ id: 'n0', dueDate: new Date(realToday.getFullYear(), realToday.getMonth(), realToday.getDate()), dueTime: '20:00' });
-  const nearTmr = makeTask({ id: 'n1', dueDate: targetPlus1, dueTime: '18:00' });
-
-  const wSolo = analyzeWorkload([soloTomorrow], null, baseMs);
-  assert.equal(explainTaskIndicator(soloTomorrow, wSolo, soloTomorrow.getDueLabel()), null);
-
-  const wCluster = analyzeWorkload([clusterA, clusterB], null, baseMs);
-  const cueSameDay = explainTaskIndicator(clusterA, wCluster, clusterA.getDueLabel());
-  assert.match(cueSameDay, /^2 due [A-Z][a-z]{2} \d+/);
-  assert.equal(/^\d+ due /.test(clusterA.getDueLabel()), false);
-  assert.equal(explainTaskIndicator(clusterA, wCluster, cueSameDay), null, 'suppresses exact duplicate text');
-
-  const wImmediate = analyzeWorkload([nearToday, nearTmr], null, baseMs);
-  const cue48h = explainTaskIndicator(nearTmr, wImmediate, nearTmr.getDueLabel());
-  assert.equal(cue48h, '2 due in 48h');
-  assert.equal(/due in 48h/i.test(nearTmr.getDueLabel()), false);
 });
 
 test('multi-timezone and DST boundaries remain calendar-accurate across UTC, NY DST, Manila, and Honolulu', () => {
   for (const tz of ['UTC', 'America/New_York', 'Asia/Manila', 'Pacific/Honolulu']) {
     const script = `
       import { Task, makeDate } from './logic.js';
-      import { analyzeWorkload, explainTaskIndicator } from './js/insights.js';
+      import { analyzeWorkload } from './js/insights.js';
 
       const springNow = new Date(2026, 2, 8, 12, 0, 0).getTime();
       const tSpringToday = new Task({ id: 's0', dueDate: makeDate(2026, 2, 8) });
@@ -273,8 +230,8 @@ test('multi-timezone and DST boundaries remain calendar-accurate across UTC, NY 
         fallDueToday: wFall.dueTodayIds,
         fallDueSoon: wFall.dueSoonIds,
         fallCluster: wFall.sameDayClusters[0]?.dayKey,
-        fallCue: explainTaskIndicator(tFallTmr1, wFall),
-        nyCue: explainTaskIndicator(nyA, wNy),
+        fallNotice: wFall.notices.find((n) => n.kind === 'same_day_cluster')?.text || null,
+        nyNotice: wNy.notices.find((n) => n.kind === 'same_day_cluster')?.text || null,
       }));
     `;
     const out = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
@@ -289,8 +246,8 @@ test('multi-timezone and DST boundaries remain calendar-accurate across UTC, NY 
     assert.deepEqual(res.fallDueToday, ['f0'], `${tz}: fall dueToday`);
     assert.deepEqual(res.fallDueSoon, ['f0', 'f1', 'f2'], `${tz}: fall 25h-day undated tomorrow still dueSoon`);
     assert.equal(res.fallCluster, '2026-11-02', `${tz}: fall cluster dayKey`);
-    assert.equal(res.fallCue, '2 due Nov 2', `${tz}: fall cluster label`);
-    assert.equal(res.nyCue, '2 due Jan 5, 2027', `${tz}: next-year cluster includes year`);
+    assert.equal(res.fallNotice, '2 tasks due Nov 2', `${tz}: fall cluster notice`);
+    assert.equal(res.nyNotice, '2 tasks due Jan 5, 2027', `${tz}: next-year cluster includes year`);
   }
 });
 
