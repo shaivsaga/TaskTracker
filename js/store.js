@@ -248,6 +248,7 @@ export function createBoardStore({
       stateObj.verifiedDeletedIds,
       makeId,
     );
+    stateObj.draftBaseRevision = hooks.baseRevision ?? 0;
     myTasks.length = 0;
     prepared.content.tasks.forEach((o) => myTasks.push(Task.fromJSON(o)));
     if (prepared.recovered.length) {

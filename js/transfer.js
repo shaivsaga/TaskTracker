@@ -336,6 +336,7 @@ function closeImport() {
 async function applyImport() {
   if (!pendingImport) return;
   const data = pendingImport;
+  const previousBase = state.draftBaseRevision;
   const before = { progress: JSON.parse(JSON.stringify(state.progress)), draft: state.isAdmin ? snapshot() : null };
   const merged = mergeProgress(state.progress, data.progress).merged;
   state.progress = filterDeletedProgress(merged, state.verifiedDeletedIds).progress;
@@ -362,7 +363,7 @@ async function applyImport() {
     state.progress = filterDeletedProgress(before.progress, state.verifiedDeletedIds).progress;
     applyProgress(myTasks);
     applyProgress(state.publishedTasks);
-    if (withDraft && before.draft) await restoreDraft(before.draft);
+    if (withDraft && before.draft) await restoreDraft(before.draft, previousBase);
     else { saveTasks(); renderAllTasks(); }
   });
 }
