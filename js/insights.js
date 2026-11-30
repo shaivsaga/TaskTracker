@@ -22,13 +22,11 @@ function localDayIndex(d) {
   return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY_MS);
 }
 
+const FMT_CLUSTER_MD = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
+const FMT_CLUSTER_MDY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
 function formatClusterDateLabel(d, refYear) {
-  return d.toLocaleDateString(
-    'en-US',
-    d.getFullYear() === refYear
-      ? { month: 'short', day: 'numeric' }
-      : { month: 'short', day: 'numeric', year: 'numeric' },
-  );
+  return (d.getFullYear() === refYear ? FMT_CLUSTER_MD : FMT_CLUSTER_MDY).format(d);
 }
 
 function formatClusterDateRange(startDate, endDate, refYear) {
@@ -38,15 +36,13 @@ function formatClusterDateRange(startDate, endDate, refYear) {
   const sy = startDate.getFullYear();
   const ey = endDate.getFullYear();
   if (sy !== ey) {
-    const f = { month: 'short', day: 'numeric', year: 'numeric' };
-    return `${startDate.toLocaleDateString('en-US', f)}–${endDate.toLocaleDateString('en-US', f)}`;
+    return `${FMT_CLUSTER_MDY.format(startDate)}–${FMT_CLUSTER_MDY.format(endDate)}`;
   }
-  const fShort = { month: 'short', day: 'numeric' };
   const yearSuffix = sy === refYear ? '' : `, ${sy}`;
   if (startDate.getMonth() === endDate.getMonth()) {
-    return `${startDate.toLocaleDateString('en-US', fShort)}–${endDate.getDate()}${yearSuffix}`;
+    return `${FMT_CLUSTER_MD.format(startDate)}–${endDate.getDate()}${yearSuffix}`;
   }
-  return `${startDate.toLocaleDateString('en-US', fShort)}–${endDate.toLocaleDateString('en-US', fShort)}${yearSuffix}`;
+  return `${FMT_CLUSTER_MD.format(startDate)}–${FMT_CLUSTER_MD.format(endDate)}${yearSuffix}`;
 }
 
 function parseYmdDate(raw) {

@@ -616,7 +616,7 @@ function renderPastPage() {
   const pastLabel = (key) => {
     if (key === 'undated') return 'No due date';
     const [y, m] = key.split('-').map(Number);
-    return new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    return FMT_PAST_MONTH.format(new Date(y, m - 1, 1));
   };
   const createPastRow = (task) => {
     const row = document.createElement('div');
@@ -834,10 +834,14 @@ function getVisibleTasks() {
     })
     : bySubject);
 }
+const FMT_PAST_MONTH = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' });
+const FMT_MINE_DATE = new Intl.DateTimeFormat([], { weekday: 'short', month: 'short', day: 'numeric' });
+const FMT_MINE_TIME = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' });
+
 function formatMineWhen(task, d, dayDiffFn) {
   const n = dayDiffFn(d);
-  const label = n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
-  return task.dueTime ? `${label}, ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : label;
+  const label = n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : FMT_MINE_DATE.format(d);
+  return task.dueTime ? `${label}, ${FMT_MINE_TIME.format(d)}` : label;
 }
 
 export function summarizeMine(allTasks, nowMs = Date.now(), dayDiffFn = dayDiff) {
