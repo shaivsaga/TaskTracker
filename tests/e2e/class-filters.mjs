@@ -102,11 +102,11 @@ export async function runClassFilterChecks({ cdp, boot, check, click, sleep, pre
   // Subject, status, AND, Clear and the reload reset.
   await boot(cdp, 1280, { storage: { ...asList, class_tasks_progress: done } });
   let r = await read(cdp);
-  check('class filters baseline', r.rows === 20 && r.board === 20 && r.subjectOptions === 11,
+  check('class filters baseline', r.rows === 20 && r.board === 0 && r.subjectOptions === 11,
     'rows ' + r.rows + ' board ' + r.board + ' subject options ' + r.subjectOptions);
   await setValue(cdp, sleep, 'class-subject-filter', 'GENSCI', 'change');
   r = await read(cdp);
-  check('class subject filter', r.rows === 3 && r.board === 3 && r.subjectOptions === 11,
+  check('class subject filter', r.rows === 3 && r.board === 0 && r.subjectOptions === 11,
     'rows ' + r.rows + ' board ' + r.board + ' subject options ' + r.subjectOptions);
   await setValue(cdp, sleep, 'class-status-filter', 'done', 'change');
   r = await read(cdp);

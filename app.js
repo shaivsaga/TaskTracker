@@ -297,7 +297,8 @@ document.querySelectorAll('.view-tab[data-view]').forEach((b) => {
       if (sel) sel.value = '';
     }
     setView(scope, nextView);
-    if (clearClassStatus) tasks.renderClassTasks();
+    if (scope === 'class') tasks.renderClassTasks();
+    else tasks.renderAllTasks();
   });
 });
 
@@ -932,8 +933,11 @@ function init() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) loadPublished(); });
 
   document.addEventListener('app:page-shown', (e) => {
-    if (e && e.detail && e.detail.page === 'calendar') {
+    const page = e && e.detail && e.detail.page;
+    if (page === 'calendar') {
       ensureCalendarModules().then((m) => m && m.calendar.renderCalendar());
+    } else if (page === 'class-tasks' || page === 'my-tasks' || page === 'done' || page === 'past') {
+      tasks.renderAllTasks();
     }
   });
 

@@ -133,21 +133,28 @@ export async function runUiBehaviorChecks({ cdp, boot, check, click, pressKey, w
     JSON.stringify({ slashFocused, ...roDialog }),
   );
 
-  const overdueLabels = await cdp.evaluate(`(() => {
+  const listOverdue = await cdp.evaluate(`(() => {
     const row = document.querySelector('#class-task-list [data-task-id="fx004"] .task-row-due');
-    const card = document.querySelector('#class-board [data-task-id="fx004"] .due-badge');
     const time = new Date(2026, 10, 2, 17).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
     const deadline = 'Nov 2 · ' + time;
     return {
-      pills: [row, card].map((pill) => ({ text: pill.textContent, title: pill.title })),
+      row: row ? { text: row.textContent, title: row.title } : null,
       expected: 'Overdue · ' + deadline,
       dialogHint: document.querySelector('#dialog-due-hint').textContent,
       dialogDate: document.querySelector('#dialog-date-btn').getAttribute('aria-label'),
       expectedDialogDate: 'Due: ' + deadline,
     };
   })()`);
+  await cdp.evaluate(`document.querySelector('#page-class-tasks .view-tab[data-view="board"]').click()`);
+  await waitUntil(cdp, `Boolean(document.querySelector('#class-board [data-task-id="fx004"] .due-badge'))`);
+  const cardOverdue = await cdp.evaluate(`(() => {
+    const card = document.querySelector('#class-board [data-task-id="fx004"] .due-badge');
+    return card ? { text: card.textContent, title: card.title } : null;
+  })()`);
+  await cdp.evaluate(`document.querySelector('#page-class-tasks .view-tab[data-view="list"]').click()`);
+  const overdueLabels = { ...listOverdue, pills: [listOverdue.row, cardOverdue] };
   check('overdue Board and List pills and tooltips', overdueLabels.pills.every(
-    (pill) => pill.text === overdueLabels.expected && pill.title === overdueLabels.expected,
+    (pill) => pill && pill.text === overdueLabels.expected && pill.title === overdueLabels.expected,
   ) && overdueLabels.dialogHint === 'Overdue' && overdueLabels.dialogDate === overdueLabels.expectedDialogDate,
     JSON.stringify(overdueLabels));
 

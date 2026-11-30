@@ -699,8 +699,11 @@ async function main() {
       admin: true,
       storage: { class_tasks_view_class: 'list', class_tasks_view_admin: 'list', class_tasks_draft: draft, class_tasks_progress: JSON.stringify(progress) },
     });
-    for (const list of await cdp.evaluate(READ_LISTS)) {
-      if (list.state === 'missing') continue;
+    for (const [page, id] of [['class-tasks', 'class-task-list'], ['my-tasks', 'task-list'], ['done', 'done-list'], ['past', 'past-list']]) {
+      await click(cdp, `.nav-item[data-page="${page}"]`);
+      await waitUntil(cdp, `!document.getElementById('page-${page}')?.hidden`);
+      const list = (await cdp.evaluate(READ_LISTS)).find((l) => l.id === id);
+      if (!list || list.state === 'missing') continue;
       check('list ' + list.id, list.role === 'list' && list.rowsOk && list.titled && list.rows > 0,
         'role=' + list.role + ' rows=' + list.rows + ' listitem=' + list.rowsOk + ' title-button=' + list.titled);
     }

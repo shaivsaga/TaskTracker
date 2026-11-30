@@ -39,6 +39,47 @@ const findTask = (id) => [...myTasks, ...state.publishedTasks].find((t) => t.id 
 
 const isLiveControl = (el) => !!(el && el.isConnected && el.getClientRects().length && !el.closest('[hidden]'));
 
+const phoneLayoutMql = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+  ? window.matchMedia('(max-width: 719px)')
+  : null;
+
+function activeTaskView(pageSelector) {
+  if (phoneLayoutMql?.matches) return 'list';
+  const page = document.querySelector(pageSelector);
+  return page?.dataset.view === 'board' ? 'board' : 'list';
+}
+
+function captureTaskFocus() {
+  const el = document.activeElement;
+  if (!el || el === document.body) return null;
+  const item = el.closest('[data-task-id]');
+  if (!item) return null;
+  const selector = el.matches('button.task-row-title') ? 'button.task-row-title'
+    : el.matches('button.task-title-open') ? 'button.task-title-open'
+    : el.matches('button.status-check') ? 'button.status-check'
+    : el.matches('button.task-delete-btn') ? 'button.task-delete-btn'
+    : el.matches('button.text-button') ? 'button.text-button'
+    : null;
+  return { taskId: item.dataset.taskId, selector };
+}
+
+function restoreTaskFocus(snap) {
+  if (!snap) return;
+  if (document.activeElement && document.activeElement !== document.body) return;
+  const scope = `[data-task-id="${CSS.escape(String(snap.taskId))}"]`;
+  if (snap.selector) {
+    const exact = [...document.querySelectorAll(`${scope} ${snap.selector}`)].find(isLiveControl);
+    if (exact) { exact.focus({ preventScroll: true }); return; }
+  }
+  focusTaskControl(snap.taskId);
+}
+
+if (phoneLayoutMql) {
+  phoneLayoutMql.addEventListener('change', () => {
+    if (dom.classListEl) renderAllTasks();
+  });
+}
+
 function focusTaskControl(taskId) {
   const scope = `[data-task-id="${CSS.escape(String(taskId))}"]`;
   for (const sel of ['button.task-row-title', 'button.task-title-open', 'button.status-check']) {
@@ -536,42 +577,55 @@ function createRowDate(text, iconName) {
   return due;
 }
 export function renderClassTasks() {
+  const focusSnap = captureTaskFocus();
   try { insightsUi?.refresh?.(); } catch (e) {}
   const board = document.querySelector('#class-board');
-  board.querySelectorAll('.column-content').forEach((c) => {
-    c.querySelectorAll('.task-card, .skeleton').forEach((n) => n.remove());
-  });
+  const view = activeTaskView('#page-class-tasks');
   const all = classTasksSource().filter((t) => !t.isPast());
   const liveCat = activeClassCatalog();
   const q = state.classSearchQuery.trim().toLowerCase();
   syncClassSubjectOptions(all, liveCat);
   document.querySelector('#class-status-filter').value = state.classStatusFilter;
   const searched = orderClassTasks(q ? all.filter((t) => matchesClassSearch(t, q, liveCat)) : all);
-  const boardTasks = state.classSubjectFilter ? searched.filter((t) => t.subject === state.classSubjectFilter) : searched;
-  const visible = searched.filter(matchesClassFilters);
-  boardTasks.forEach((task) => {
-    const col = board.querySelector(`.kanban-column[data-status="${STATUS_TO_COLUMN[task.status] || 'todo'}"] .column-content`);
-    if (col) col.appendChild(createTaskCard(task, liveCat));
-  });
-  board.querySelectorAll('.kanban-column').forEach(updateColumn);
 
-  dom.classListEl.replaceChildren(...bucketed(visible, (t) => classUrgencyBucket(t), (b) => CLASS_BUCKET_LABELS[b] || '', (t) => createTaskRow(t, liveCat)));
-  if (!visible.length) {
-    const none = document.createElement('p');
-    none.className = 'list-empty';
-    if (all.length && classFiltersActive()) {
-      none.append('No tasks match these filters. ');
-      const clear = document.createElement('button');
-      clear.type = 'button';
-      clear.className = 'text-button';
-      clear.textContent = 'Clear filters';
-      clear.addEventListener('click', clearClassFilters);
-      none.appendChild(clear);
-    } else {
-      none.textContent = 'No tasks yet.';
+  if (view === 'board') {
+    board.querySelectorAll('.column-content').forEach((c) => {
+      c.querySelectorAll('.task-card, .skeleton').forEach((n) => n.remove());
+    });
+    const boardTasks = state.classSubjectFilter ? searched.filter((t) => t.subject === state.classSubjectFilter) : searched;
+    boardTasks.forEach((task) => {
+      const col = board.querySelector(`.kanban-column[data-status="${STATUS_TO_COLUMN[task.status] || 'todo'}"] .column-content`);
+      if (col) col.appendChild(createTaskCard(task, liveCat));
+    });
+    board.querySelectorAll('.kanban-column').forEach(updateColumn);
+    if (dom.classListEl.childNodes.length) dom.classListEl.replaceChildren();
+  } else {
+    if (board.querySelector('.task-card, .skeleton')) {
+      board.querySelectorAll('.column-content').forEach((c) => {
+        c.querySelectorAll('.task-card, .skeleton').forEach((n) => n.remove());
+      });
+      board.querySelectorAll('.kanban-column').forEach(updateColumn);
     }
-    dom.classListEl.appendChild(none);
+    const visible = searched.filter(matchesClassFilters);
+    dom.classListEl.replaceChildren(...bucketed(visible, (t) => classUrgencyBucket(t), (b) => CLASS_BUCKET_LABELS[b] || '', (t) => createTaskRow(t, liveCat)));
+    if (!visible.length) {
+      const none = document.createElement('p');
+      none.className = 'list-empty';
+      if (all.length && classFiltersActive()) {
+        none.append('No tasks match these filters. ');
+        const clear = document.createElement('button');
+        clear.type = 'button';
+        clear.className = 'text-button';
+        clear.textContent = 'Clear filters';
+        clear.addEventListener('click', clearClassFilters);
+        none.appendChild(clear);
+      } else {
+        none.textContent = 'No tasks yet.';
+      }
+      dom.classListEl.appendChild(none);
+    }
   }
+  restoreTaskFocus(focusSnap);
 }
 
 export const classTasksSource = () => (state.previewing ? myTasks : state.publishedTasks);
@@ -1008,28 +1062,48 @@ function renderTaskList() {
   dom.taskListEl.appendChild(add);
 }
 export function renderAllTasks() {
+  const focusSnap = captureTaskFocus();
   if (state.isAdmin) {
     const diff = publish.diffDraft();
     changedIds = diff.changed;
     publish.updateAdminBar(diff);
     syncAdminSubjectOptions(myTasks.filter((t) => !t.isPast()));
+    const adminPage = document.querySelector('#page-my-tasks');
+    if (adminPage && !adminPage.hidden) {
+      const adminView = activeTaskView('#page-my-tasks');
+      if (adminView === 'board') {
+        document.querySelectorAll('#page-my-tasks .column-content').forEach((content) => {
+          content.querySelectorAll('.task-card, .skeleton, .drop-placeholder').forEach((c) => c.remove());
+        });
+        getVisibleTasks().forEach((task) => {
+          const content = document.querySelector(`#page-my-tasks .kanban-column[data-status="${STATUS_TO_COLUMN[task.status] || 'todo'}"] .column-content`);
+          if (content) content.appendChild(createTaskCard(task, state.catalog));
+        });
+        document.querySelectorAll('#page-my-tasks .kanban-column').forEach(updateColumn);
+        if (dom.taskListEl.childNodes.length) dom.taskListEl.replaceChildren();
+      } else {
+        if (adminPage.querySelector('.task-card, .skeleton, .drop-placeholder')) {
+          document.querySelectorAll('#page-my-tasks .column-content').forEach((content) => {
+            content.querySelectorAll('.task-card, .skeleton, .drop-placeholder').forEach((c) => c.remove());
+          });
+          document.querySelectorAll('#page-my-tasks .kanban-column').forEach(updateColumn);
+        }
+        renderTaskList();
+      }
+    }
   }
-  document.querySelectorAll('#page-my-tasks .column-content').forEach((content) => {
-    content.querySelectorAll('.task-card, .skeleton, .drop-placeholder').forEach((c) => c.remove());
-  });
-  getVisibleTasks().forEach((task) => {
-    const content = document.querySelector(`#page-my-tasks .kanban-column[data-status="${STATUS_TO_COLUMN[task.status] || 'todo'}"] .column-content`);
-    if (content) content.appendChild(createTaskCard(task, state.catalog));
-  });
-  document.querySelectorAll('#page-my-tasks .kanban-column').forEach(updateColumn);
-  renderTaskList();
-  renderClassTasks();
-  renderDonePage();
-  renderPastPage();
-  calendar.renderCalendar();
+  const classPage = document.querySelector('#page-class-tasks');
+  if (!classPage || !classPage.hidden) renderClassTasks();
+  const donePage = document.querySelector('#page-done');
+  if (!donePage || !donePage.hidden) renderDonePage();
+  const pastPage = document.querySelector('#page-past');
+  if (!pastPage || !pastPage.hidden) renderPastPage();
+  const calPage = document.querySelector('#page-calendar');
+  if (!calPage || !calPage.hidden) calendar.renderCalendar();
   updateOverview();
   state.justChangedId = null;
   motion.play();
+  restoreTaskFocus(focusSnap);
 }
 
 function fitDialogTitle() {
