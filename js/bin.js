@@ -200,7 +200,11 @@ async function permanentDelete(binId, btn) {
       return;
     }
     const board = out.data && out.data.current;
-    if (board) store.adoptAuthoritativeBoard(board);
+    if (board && store.adoptAuthoritativeBoard(board)) {
+      deps.setPublished(state.liveBoard);
+      deps.renderAllTasks();
+      deps.renderAnnouncements();
+    }
     await load();
     say('Deleted permanently. Uploaded files and earlier history snapshots are untouched.');
     dom.binRefresh.focus();

@@ -51,7 +51,7 @@ export function nextAuthority(known, board) {
   if (!Number.isSafeInteger(revision) || revision < 0) return null;
   if (revision < (Number.isSafeInteger(base.revision) ? base.revision : 0)) return null;
 
-  const fromBoard = markerIds(Array.isArray(board.deletedTasks) ? board.deletedTasks : []);
+  const fromBoard = markerIds(Object.hasOwn(board, 'deletedTasks') ? board.deletedTasks : []);
   if (fromBoard === null) return null;
   const incoming = new Set(fromBoard);
   for (const id of knownIds) if (!incoming.has(id)) return null;
