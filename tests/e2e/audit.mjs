@@ -735,6 +735,42 @@ async function main() {
       check('keys ' + view, focused && opened && closed, 'focus=' + focused + ' enter-opens=' + opened + ' escape-closes=' + closed);
     }
 
+    // 5a. minute-timer refresh preserves keyboard focus on the focused task row control
+    {
+      const { identifier } = await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `(() => {
+          const orig = window.setInterval;
+          window.__auditMinuteTick = null;
+          window.setInterval = function(fn, delay, ...args) {
+            if (delay === 60000) window.__auditMinuteTick = fn;
+            return orig.call(window, fn, delay, ...args);
+          };
+        })();`,
+      });
+      try {
+        await boot(cdp, 1280, { storage: { class_tasks_view_class: 'list' } });
+      } finally {
+        await cdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+      }
+      const timerFocus = await cdp.evaluate(`(() => {
+        const el = document.querySelector('#class-task-list .task-row button.task-row-title');
+        if (!el || typeof window.__auditMinuteTick !== 'function') return { ok: false };
+        const taskId = el.closest('[data-task-id]')?.dataset.taskId || null;
+        el.focus();
+        const before = document.activeElement === el;
+        window.__auditMinuteTick();
+        const after = document.activeElement;
+        return {
+          ok: !!(before && taskId && after && after.matches('button.task-row-title')
+            && after.closest('[data-task-id]')?.dataset.taskId === taskId),
+          before,
+          afterTag: after ? after.tagName : null,
+          sameTask: after?.closest?.('[data-task-id]')?.dataset.taskId === taskId,
+        };
+      })()`);
+      check('minute-timer refresh preserves task focus', timerFocus.ok, JSON.stringify(timerFocus));
+    }
+
     // 5b. closing the dialog rerenders the page, so the opener is gone. Focus must land on that
     // task's live replacement title control, not the old row (which is not a tab stop) or <body>.
     for (const view of ['board', 'list']) {
