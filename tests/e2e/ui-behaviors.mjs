@@ -1028,7 +1028,7 @@ export async function runUiBehaviorChecks({ cdp, boot, check, click, pressKey, w
     JSON.stringify({ trustCheck, fold320P1 }),
   );
 
-  // 16. PR 3: Variant A Insights UI, cluster cues, 3-control privacy settings, focus trap, degraded storage, cross-tab sync.
+  // 16. PR 3: Variant A Insights UI (clusters in overlay only, no inline row cues), 3-control privacy settings, focus trap, degraded storage, cross-tab sync.
   await boot(cdp, 320, { hash: 'class-tasks' });
   await waitUntil(cdp, `!!document.querySelector('#mine-insights-btn:not([hidden])') && !!document.querySelector('#class-task-list .task-row')`);
   const defaultInsights = await cdp.evaluate(`(() => {
@@ -1037,22 +1037,13 @@ export async function runUiBehaviorChecks({ cdp, boot, check, click, pressKey, w
     const row = document.querySelector('#class-task-list .task-row');
     const rr = row.getBoundingClientRect();
     const tb = document.querySelector('.tb').getBoundingClientRect();
-    const cues = [...document.querySelectorAll('#class-task-list .task-insight-cue')].map((el) => ({
-      id: el.closest('[data-task-id]')?.dataset?.taskId,
-      text: el.textContent.trim(),
-    }));
-    const standaloneCue = document.querySelector('#class-task-list [data-task-id="fx016"] .task-insight-cue');
-    const overdueCue = document.querySelector('#class-task-list [data-task-id="fx003"] .task-insight-cue');
     return {
       btnW: Math.round(br.width),
       btnH: Math.round(br.height),
       foldClearance: Math.round(tb.top - rr.bottom),
       overflowX: document.documentElement.scrollWidth > window.innerWidth,
       actKeyDefault: localStorage.getItem('class_tasks_activity'),
-      clusterCueCount: cues.length,
-      fx013Cue: document.querySelector('#class-task-list [data-task-id="fx013"] .task-insight-cue')?.textContent?.trim() || null,
-      standaloneHasCue: !!standaloneCue,
-      overdueHasCue: !!overdueCue,
+      rowCueCount: document.querySelectorAll('#class-task-list .task-insight-cue').length,
     };
   })()`);
 
@@ -1194,10 +1185,9 @@ export async function runUiBehaviorChecks({ cdp, boot, check, click, pressKey, w
   const syncedOff = await cdp.evaluate(`document.getElementById('mine-insights-btn')?.hidden === true && document.querySelectorAll('#class-task-list .task-insight-cue').length === 0`);
 
   check(
-    'PR 3 Variant A Insights UI, cluster cues, 3-control privacy lifecycle, degraded warning, cross-tab sync',
+    'PR 3 Variant A Insights UI (no inline row cues), 3-control privacy lifecycle, degraded warning, cross-tab sync',
     defaultInsights.btnW >= 44 && defaultInsights.btnH >= 44 && defaultInsights.foldClearance >= 12 && !defaultInsights.overflowX
-      && defaultInsights.actKeyDefault === null && defaultInsights.clusterCueCount > 0 && !!defaultInsights.fx013Cue
-      && !defaultInsights.standaloneHasCue && !defaultInsights.overdueHasCue
+      && defaultInsights.actKeyDefault === null && defaultInsights.rowCueCount === 0
       && overlayOpened.focusedId === 'insights-close' && overlayOpened.noticesCount > 0
       && overlayOpened.actText.includes('Off by default') && overlayOpened.footerText === 'Saved on this device only'
       && !overlayOpened.overflowX && restoredToInsightsBtn && clearDisabledInitially

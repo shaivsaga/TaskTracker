@@ -383,29 +383,6 @@ export function analyzeWorkload(tasks, progress = null, nowMs) {
   };
 }
 
-export function explainTaskIndicator(task, workload, existingPillText = '') {
-  if (!task || typeof task !== 'object' || task.id === undefined || task.id === null) return null;
-  if (!isPlainObject(workload) || !isPlainObject(workload.taskMetaById)) return null;
-  const id = String(task.id);
-  if (!Object.hasOwn(workload.taskMetaById, id)) return null;
-
-  const meta = workload.taskMetaById[id];
-  if (!meta || !meta.open || meta.overdue || !meta.dayKey) return null;
-
-  let candidate = null;
-  if (meta.sameDayCount >= 2 && meta.dateLabel) {
-    candidate = `${meta.sameDayCount} due ${meta.dateLabel}`;
-  } else if (meta.rolling48hCount >= 2) {
-    if (meta.rolling48hWithinNow) candidate = `${meta.rolling48hCount} due in 48h`;
-    else if (meta.rolling48hRangeLabel) candidate = `${meta.rolling48hCount} due ${meta.rolling48hRangeLabel}`;
-  }
-  if (!candidate) return null;
-
-  const pillLower = typeof existingPillText === 'string' ? existingPillText.toLowerCase() : '';
-  if (pillLower.includes(candidate.toLowerCase())) return null;
-  return candidate;
-}
-
 export function summarizeActivityHistory(activity, nowSec) {
   const resolvedNowSec = Math.floor(requireFiniteNumber(nowSec, 'summarizeActivityHistory requires a finite nowSec timestamp'));
   const empty = {

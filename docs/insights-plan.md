@@ -25,7 +25,6 @@
 2. **PR 2 (`feat/insights-core-and-storage` → `main`):**
    - `js/insights.js` (new pure analysis module, zero imports, no `Date.now()` fallbacks, `d6-module-boundary` clean):
      - `analyzeWorkload(tasks, progress, nowMs)` → requires explicit finite `nowMs`; clusters (`>= 2` open tasks on same local date or bounded `<= 48h` window), due-soon count, overdue count, subject load breakdown.
-     - `explainTaskIndicator(task, workload, existingPillText)` → returns **at most one** calm cross-task cluster cue (`2 due Dec 2`, `2 due Dec 22–23` for future rolling clusters beyond 48h from `nowMs`, or `2 due in 48h` only when deadlines are within 48h of `nowMs`), returning `null` for standalone/done/past/overdue/undated tasks and suppressing exact duplicates of `existingPillText` (semantically non-duplicative of single-task deadline wording).
      - `summarizeActivityHistory(activity, nowSec)` → requires explicit finite `nowSec`; factual counts (`trackedTasks`, `transitionCount`, `completedCount`, `inProgressCount`, `reopenCount`, `lastCheckInSec`, `recent7dTransitions`) for opted-in students; zero predictive scoring.
    - `js/insights-store.js` (section-scoped storage & consent lifecycle, `d6-module-boundary` clean — no `logic.js` import, no top-level DOM/storage access, no `?v=` imports):
      - `insightsKeysFor(section)` via `sectionKey()` (preserving frozen 5-key `keysForSection()` in `js/util.js`): `{ prefs: sectionKey('class_tasks_insights_prefs', sec), activity: sectionKey('class_tasks_activity', sec) }`.
@@ -74,7 +73,7 @@
   1. **Workload notices** (deterministic V1): clustered deadline alerts (`N tasks due MMM D`, `N tasks due MMM D1–D2`, or `N tasks due within 48h` when within 48h of now) and upcoming unstarted reminder counts in plain language.
   2. **Your activity summary** (when `activityOptIn === true`): factual counts from `class_tasks_activity` (tracked check-ins, completed count, last check-in time), or a single quiet Settings link when opted out.
   3. **Footer:** `"Saved on this device only"` + `44px` `Settings` shortcut button.
-- **Task row/card indicator rules:** Max `1` chip on open (`status !== 'done'`, not past, not overdue) rows/cards inside `.task-meta`. Standalone open tasks return `null`; clustered tasks show calm cross-task multiplicity cues (`2 due Dec 2`, `2 due Dec 8–10` for future clusters beyond 48h from now, or `2 due in 48h` only when deadlines fall within 48h of now), suppressed whenever `showInsights === false` or when `existingPillText` already contains the cue string.
+- **Task row/card indicator rules:** Inline per-row cluster cues were removed in PR #115 to avoid repeating `X due <date>` pills across rows; all deadline cluster notices live exclusively in `#insights-overlay`.
 
 ## Rollout and Rollback Strategy
 
