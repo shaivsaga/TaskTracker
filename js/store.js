@@ -70,6 +70,8 @@ export function createBoardStore({
   pruneActivity = pruneDeletedActivity,
 } = {}) {
   let inflightAdmin = null;
+  let fetchSequence = 0;
+  let lastLegacyFetch = 0;
 
   function resolveActivityStorage() {
     if (storage !== undefined) {
@@ -90,6 +92,11 @@ export function createBoardStore({
     return { active: false, storage: null, errorName: null };
   }
 
+  function installBoard(board) {
+    stateObj.liveBoard = board;
+    write(keys.cache, board);
+  }
+
   function acceptAuthority(board) {
     const next = nextAuthority(
       { revision: stateObj.verifiedRevision, deletedIds: stateObj.verifiedDeletedIds },
@@ -98,6 +105,7 @@ export function createBoardStore({
     if (!next) return false;
     stateObj.verifiedRevision = next.revision;
     stateObj.verifiedDeletedIds = next.deletedIds;
+    installBoard(board);
     return true;
   }
 
@@ -132,8 +140,9 @@ export function createBoardStore({
     return progressResult;
   }
 
-  function adoptAuthoritativeBoard(board, opts) {
-    if (!acceptAuthority(board)) return false;
+  function adoptAuthoritativeBoard(data, opts) {
+    const board = normalizeBoard(data);
+    if (!board || !acceptAuthority(board)) return false;
     applyDeletionAuthority(opts);
     return true;
   }
@@ -143,30 +152,31 @@ export function createBoardStore({
   }
 
   async function fetchBoard({ fallbackToCache = true, onPersistError, onActivityDegraded } = {}) {
-    let board = null;
+    const sequence = ++fetchSequence;
     let authoritative = false;
     let offline = false;
     try {
       const res = await fetchFn(api.current, { cache: 'no-cache', signal: AbortSignal.timeout(8000) });
-      let data;
-      if (res.status === 404) data = { tasks: [], announcements: [] };
-      else if (res.ok) data = await res.json();
-      else throw new Error(String(res.status));
-      board = normalizeBoard(data);
+      const missing = res.status === 404;
+      if (!missing && !res.ok) throw new Error(String(res.status));
+      const board = normalizeBoard(missing ? { tasks: [] } : await res.json());
       if (!board) throw new Error('Invalid board data');
-      authoritative = res.ok && acceptAuthority(board);
-      write(keys.cache, board);
-      stateObj.liveBoard = board;
+
+      if (board.schemaVersion === 2 || Object.hasOwn(board, 'revision') || Object.hasOwn(board, 'deletedTasks')) {
+        authoritative = acceptAuthority(board);
+      } else if (stateObj.liveBoard?.revision === undefined && sequence > lastLegacyFetch
+                 && (!missing || !stateObj.liveBoard)) {
+        // Before the first versioned board, request order distinguishes legacy snapshots.
+        lastLegacyFetch = sequence;
+        installBoard(board);
+      }
     } catch (e) {
       offline = true;
-      board = fallbackToCache ? normalizeBoard(read(keys.cache, null)) : null;
-      if (fallbackToCache) stateObj.liveBoard = null;
     }
-    let cleaned = false;
-    if (authoritative) {
-      const applied = applyDeletionAuthority({ onPersistError, onActivityDegraded });
-      cleaned = applied.ok;
-    }
+    let board = stateObj.liveBoard ?? null;
+    if (offline && !fallbackToCache) board = null;
+    else if (!board && fallbackToCache) board = normalizeBoard(read(keys.cache, null));
+    const cleaned = authoritative && applyDeletionAuthority({ onPersistError, onActivityDegraded }).ok;
     return { board, authoritative, offline, cleaned };
   }
 
@@ -294,7 +304,7 @@ export function createBoardStore({
   }
 
   return {
-    acceptAuthority,
+    acceptAuthority: data => acceptAuthority(normalizeBoard(data)),
     applyDeletionAuthority,
     adoptAuthoritativeBoard,
     mustRecoverAsNewId,

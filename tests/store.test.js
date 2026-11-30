@@ -85,6 +85,127 @@ test('fetchBoard treats 404 and offline fallback as non-authoritative so progres
   assert.equal(env2.stateObj.liveBoard, null);
 });
 
+const cacheKey = 'class_tasks_published_cache';
+const revisionBoard = (revision, deletedTasks = []) => ({
+  revision, tasks: [{ id: 'r' + revision }], announcements: [], deletedTasks,
+});
+
+test('the returned board, live board and cache agree after every response permutation', async () => {
+  for (const order of [[1, 2, 3], [1, 3, 2], [2, 1, 3], [2, 3, 1], [3, 1, 2], [3, 2, 1]]) {
+    const replies = [];
+    const { store, stateObj, mem } = makeEnv({ fetchFn: () => new Promise(resolve => replies.push(resolve)) });
+    const requests = [1, 2, 3].map(() => store.fetchBoard());
+    let newest = 0;
+    for (const revision of order) {
+      replies[revision - 1](Response.json(revisionBoard(revision)));
+      const result = await requests[revision - 1];
+      newest = Math.max(newest, revision);
+      assert.equal(result.authoritative, newest === revision);
+      assert.deepEqual(result.board, revisionBoard(newest), order.join(','));
+      assert.deepEqual(stateObj.liveBoard, result.board);
+      assert.deepEqual(mem.get(cacheKey), result.board);
+      assert.equal(stateObj.verifiedRevision, newest);
+    }
+  }
+});
+
+test('failed fetches, rejected revisions, legacy responses and 404s keep the accepted board', async () => {
+  const accepted = revisionBoard(2, ['removed']);
+  let reply;
+  const { store, stateObj, mem } = makeEnv({ fetchFn: () => new Promise(resolve => { reply = resolve; }) });
+  stateObj.progress = { keep: { status: 'done' }, removed: { status: 'done' } };
+  for (const response of [
+    Response.json(revisionBoard(1)), Response.json(revisionBoard(3, ['keep'])),
+    Response.json({ ...accepted, revision: null }), Response.json({ tasks: [] }),
+    new Response(null, { status: 404 }), new Response(null, { status: 503 }),
+  ]) {
+    const pending = store.fetchBoard();
+    assert.equal(store.adoptAuthoritativeBoard(accepted), true);
+    reply(response);
+    const result = await pending;
+    assert.equal(result.authoritative, false);
+    assert.equal(result.cleaned, false);
+    assert.deepEqual(result.board, accepted);
+    assert.deepEqual(mem.get(cacheKey), accepted);
+    assert.deepEqual(stateObj.liveBoard, accepted);
+    assert.deepEqual(stateObj.progress, { keep: { status: 'done' } });
+    assert.deepEqual(stateObj.verifiedDeletedIds, ['removed']);
+    assert.equal(stateObj.verifiedRevision, 2);
+  }
+  assert.equal(store.adoptAuthoritativeBoard(revisionBoard(4)), false);
+  assert.deepEqual(stateObj.liveBoard, accepted);
+  assert.deepEqual(mem.get(cacheKey), accepted);
+});
+
+test('invalid versioned data cannot replace an existing legacy board', async () => {
+  let candidate = { tasks: [{ id: 'old' }], announcements: [] };
+  const { store, stateObj, mem } = makeEnv({ fetchFn: async () => Response.json(candidate) });
+  const { board: legacy } = await store.fetchBoard();
+  for (candidate of [
+    { schemaVersion: 2, tasks: [] },
+    { tasks: [], deletedTasks: ['keep'] },
+    { tasks: [], revision: -1 },
+    { tasks: [], revision: 2, deletedTasks: {} },
+  ]) {
+    const out = await store.fetchBoard();
+    assert.equal(out.authoritative, false);
+    assert.deepEqual(out.board, legacy);
+    assert.deepEqual(mem.get(cacheKey), legacy);
+    assert.equal(stateObj.verifiedRevision, 0);
+  }
+});
+
+test('a late offline fallback cannot replace a live board when saving the cache failed', async () => {
+  const replies = [];
+  const { store, stateObj, mem } = makeEnv({ writeOk: false, fetchFn: () => new Promise(resolve => replies.push(resolve)) });
+  mem.set(cacheKey, revisionBoard(1));
+  const offline = store.fetchBoard();
+  const live = store.fetchBoard();
+  replies[1](Response.json(revisionBoard(4)));
+  await live;
+  replies[0](new Response(null, { status: 503 }));
+  const out = await offline;
+  assert.deepEqual(out.board, revisionBoard(4));
+  assert.deepEqual(stateObj.liveBoard, out.board);
+  assert.equal(out.authoritative, false);
+  assert.deepEqual(mem.get(cacheKey), revisionBoard(1));
+});
+
+test('offline cache carries display content only, and strict recovery requires a successful fetch', async () => {
+  const { store, stateObj, mem } = makeEnv();
+  const cached = revisionBoard(7, ['keep']);
+  mem.set(cacheKey, cached);
+  stateObj.progress = { keep: { status: 'done' } };
+  const offline = await store.fetchBoard();
+  assert.deepEqual(offline.board, cached);
+  assert.equal(offline.authoritative, false);
+  assert.equal(stateObj.liveBoard, null);
+  assert.equal(stateObj.verifiedRevision, 0);
+  assert.deepEqual(stateObj.verifiedDeletedIds, []);
+  assert.deepEqual(stateObj.progress, { keep: { status: 'done' } });
+  assert.equal((await store.fetchBoard({ fallbackToCache: false })).board, null);
+  assert.ok(store.adoptAuthoritativeBoard(revisionBoard(0)));
+  assert.equal((await store.fetchBoard({ fallbackToCache: false })).board, null);
+  assert.deepEqual(stateObj.liveBoard, revisionBoard(0));
+});
+
+test('an initial 404 yields an empty board and unversioned boards remain display-only', async () => {
+  const replies = [];
+  const { store, stateObj, mem } = makeEnv({ fetchFn: () => new Promise(resolve => replies.push(resolve)) });
+  const initial = store.fetchBoard();
+  replies[0](new Response(null, { status: 404 }));
+  assert.deepEqual((await initial).board.tasks, []);
+  const late = store.fetchBoard();
+  const newer = store.fetchBoard();
+  const legacy = { tasks: [{ id: 'new' }], announcements: [] };
+  replies[2](Response.json(legacy));
+  assert.equal((await newer).authoritative, false);
+  replies[1](Response.json({ tasks: [{ id: 'old' }] }));
+  assert.deepEqual((await late).board, legacy);
+  assert.deepEqual(mem.get(cacheKey), legacy);
+  assert.equal(stateObj.verifiedRevision, 0);
+});
+
 test('applyDeletionAuthority rolls back in-memory progress when storage write fails', () => {
   let warned = 0;
   const { store, stateObj } = makeEnv({ writeOk: false });

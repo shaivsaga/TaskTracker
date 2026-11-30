@@ -451,14 +451,14 @@ $('#publish-rebase').addEventListener('click', async () => {
   $('#publish-conflict').hidden = true;
   $('#publish-error').hidden = true;
 
-  const { board, authoritative } = await store.fetchBoard({ fallbackToCache: false });
-  if (!board || !authoritative) {
+  const { authoritative } = await store.fetchBoard({ fallbackToCache: false });
+  if (!authoritative) {
     $('#publish-error').textContent = 'That newer board could not be adopted. Reload the page.';
     $('#publish-error').hidden = false;
     return;
   }
-  state.draftBaseRevision = board.revision;
-  setPublished(board);
+  state.draftBaseRevision = state.liveBoard.revision;
+  setPublished(state.liveBoard);
   const saved = saveTasks();
   updateAdminBar(diffDraft());
   updatePublishPreview();
@@ -542,16 +542,17 @@ $('#publish-form').addEventListener('submit', async (e) => {
     publishIntent.clear();
     const board = normalizeBoard(out.current);
     if (!board) throw new Error('Published, but the response was unreadable. Reload to check.');
-    writeJSON(KEYS.cache, board);
+    const accepted = store.adoptAuthoritativeBoard(board, { onPersistError: () => showToast('Could not update saved progress on this device.') });
+    const superseded = board.revision === baseRevision + 1 && board.revision < state.verifiedRevision;
+    if (!accepted && !superseded) throw new Error('Published, but its board could not be verified. Reload to check.');
 
     const cleanMatch = (state.draftBaseRevision ?? 0) === baseRevision && JSON.stringify(snapshot()) === sentFingerprint;
     if (!clearing && cleanMatch) {
       state.hasDraftSchedule = false;
     }
-    store.adoptAuthoritativeBoard(board, { onPersistError: () => showToast('Could not update saved progress on this device.') });
-    setPublished(board);
+    setPublished(state.liveBoard);
     if (cleanMatch) {
-      state.draftBaseRevision = state.publishedRevision;
+      state.draftBaseRevision = board.revision;
       saveTasks();
     }
     hideOverlay(dom.publishOverlay);

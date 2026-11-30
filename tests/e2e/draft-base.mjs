@@ -48,4 +48,37 @@ export async function checkDraftBase({ editor, peer, boot, click, waitUntil, fix
   assert.ok(await waitUntil(editor, `${local}.baseRevision === 3`), 'discard adopts the displayed revision');
   await click(editor, '#toast-action');
   assert.ok(await waitUntil(editor, `${local}.baseRevision === 0 && ${local}.tasks[0].title === 'Legacy draft'`), 'undo restores the original base and content');
+
+  // A successful receipt belongs to the draft that was sent. A later poll may already
+  // have installed the peer's next revision by the time the publishing tab sees it.
+  await click(editor, '#btn-discard');
+  await click(editor, '#btn-discard');
+  await edit(editor, 'Published first');
+  await editor.evaluate(`(() => {
+    const send = window.fetch.bind(window);
+    window.fetch = async (url, init) => {
+      const response = await send(url, init);
+      if (String(url).includes('api/publish.php') && response.ok) {
+        await new Promise(resolve => { window.releaseReceipt = resolve; });
+      }
+      return response;
+    };
+  })()`);
+  await click(editor, '#btn-apply');
+  await click(editor, '#publish-submit');
+  assert.ok(await waitUntil(editor, "typeof window.releaseReceipt === 'function'"));
+  await boot(peer, 1280, admin);
+  await click(peer, '#btn-discard');
+  await click(peer, '#btn-discard');
+  await edit(peer, 'Newest published title');
+  await click(peer, '#btn-apply');
+  await click(peer, '#publish-submit');
+  assert.ok(await waitUntil(peer, `${live}?.revision === 5`));
+  await editor.evaluate("document.dispatchEvent(new Event('visibilitychange'))");
+  assert.ok(await waitUntil(editor, `${live}?.revision === 5`));
+  await editor.evaluate('window.releaseReceipt()');
+  assert.ok(await waitUntil(editor, "document.querySelector('#publish-overlay').hidden"));
+  assert.equal(await editor.evaluate(`${live}.revision`), 5, 'late receipt cannot rewind the cached board');
+  assert.ok(await editor.evaluate("document.querySelector('#class-task-list').textContent.includes('Newest published title')"), 'class view stays current');
+  assert.equal(await editor.evaluate(`${local}.baseRevision`), 4, 'the draft owns its acknowledged commit');
 }

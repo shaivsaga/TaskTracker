@@ -13,7 +13,7 @@ import * as announcements from './js/announcements.js';
 import * as tasks from './js/tasks.js';
 import * as motion from './js/motion.js';
 import * as noteImages from './js/note-images.js';
-import { store, normalizeBoard } from './js/store.js';
+import { store } from './js/store.js';
 import * as subjects from './js/subjects.js';
 import { selectNoticeChanges } from './js/update-notice.js';
 import { insightsUi } from './js/insights-ui.js';
@@ -91,7 +91,7 @@ tasks.init({
 });
 
 function setPublished(data) {
-  const board = normalizeBoard(data) || { tasks: [], announcements: [] };
+  const board = data ?? { tasks: [], announcements: [] };
   state.publishedRevision = Number.isSafeInteger(board.revision) && board.revision >= 0 ? board.revision : 0;
   if (state.isAdmin) state.draftBaseRevision ??= state.publishedRevision;
   state.publishedTasks = board.tasks.map((o) => Task.fromJSON(o));
@@ -194,7 +194,7 @@ async function loadPublished() {
 
   if (authoritative && cleaned) tasks.applyProgress(state.publishedTasks);
   if (state.currentTask) return;
-  setPublished(board);
+  setPublished(state.liveBoard ?? board);
   checkUpdateNotice(state.liveBoard);
   tasks.renderAllTasks();
   announcements.renderAnnouncements();
@@ -749,6 +749,7 @@ function ensureAdminModules() {
         armInlineConfirm: tasks.armInlineConfirm,
       });
       binMod.init({
+        setPublished, renderAnnouncements: announcements.renderAnnouncements,
         myTasks,
         Task,
         saveTasks: tasks.saveTasks,
