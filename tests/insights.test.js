@@ -170,11 +170,6 @@ test('analyzeWorkload uses range endDate, builds same-day and bounded 48h cluste
   assert.equal(w.sameDayClusters[0].dateLabel, 'Dec 4');
   assert.deepEqual(w.sameDayClusters[0].taskIds, ['r1', 'd4']);
 
-  assert.equal(w.taskMetaById.w1.rolling48hCount, 2);
-  assert.equal(w.taskMetaById.w2.rolling48hCount, 2);
-  assert.equal(w.taskMetaById.w3.rolling48hCount, 2);
-  assert.equal(w.taskMetaById.solo.rolling48hCount, 1);
-
   const rollNotices = w.notices.filter((n) => n.kind === 'rolling_48h_cluster');
   assert.deepEqual(rollNotices.map((n) => n.text), ['2 tasks due Dec 8–10', '2 tasks due Dec 10–12']);
 });

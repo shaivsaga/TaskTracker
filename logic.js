@@ -61,6 +61,13 @@ function taskIdOk(id) {
   return s !== '__proto__' && TASK_ID_RE.test(s);
 }
 
+const FMT_LONG_DATE = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+const FMT_WEEKDAY_LONG = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
+const FMT_EN_WD_MD = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+const FMT_EN_MD = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
+const FMT_EN_MDY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+const FMT_TIME = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+
 class Task {
   constructor(opts = {}) {
     this.title = opts.title === undefined ? 'New Task' : String(opts.title);
@@ -89,17 +96,16 @@ class Task {
 
   getDueDateDisplay() {
     if (!this.dueDate) return '';
-    const opts = { year: 'numeric', month: 'long', day: 'numeric' };
-    const full = this.dueDate.toLocaleDateString(undefined, opts);
+    const full = FMT_LONG_DATE.format(this.dueDate);
     if (this.endDate && toInputValue(this.endDate) !== toInputValue(this.dueDate)) {
-      const range = `${full} → ${this.endDate.toLocaleDateString(undefined, opts)}`;
+      const range = `${full} → ${FMT_LONG_DATE.format(this.endDate)}`;
       return this.dueTime ? `${range} · ${this.getTimeLabel()}` : range;
     }
     const diff = dayDiff(this.dueDate);
     if (diff < 0) return full;
     if (diff === 0) return 'Today';
     if (diff === 1) return 'Tomorrow';
-    const dayName = this.dueDate.toLocaleDateString(undefined, { weekday: 'long' });
+    const dayName = FMT_WEEKDAY_LONG.format(this.dueDate);
     const daysToNextMonday = ((8 - new Date().getDay()) % 7) || 7;
     if (diff < daysToNextMonday) return dayName;
     if (diff < daysToNextMonday + 7) return `Next ${dayName}`;
@@ -138,9 +144,7 @@ class Task {
   getDueShort() {
     if (!this.dueDate) return 'Someday';
     const year = new Date().getFullYear();
-    const fmt = (d, wd) => d.toLocaleDateString('en-US', d.getFullYear() === year
-      ? (wd ? { weekday: 'short', month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric' })
-      : { month: 'short', day: 'numeric', year: 'numeric' });
+    const fmt = (d, wd) => (d.getFullYear() === year ? (wd ? FMT_EN_WD_MD : FMT_EN_MD) : FMT_EN_MDY).format(d);
     if (this.endDate && toInputValue(this.endDate) !== toInputValue(this.dueDate)) {
       const range = `${fmt(this.dueDate, false)} → ${fmt(this.endDate, false)}`;
       return this.dueTime ? `${range} · ${this.getTimeLabel()}` : range;
@@ -183,27 +187,23 @@ class Task {
   getRangeLabel() {
     const year = new Date().getFullYear();
     if (!this.endDate || toInputValue(this.endDate) === toInputValue(this.dueDate)) {
-      return this.dueDate.toLocaleDateString('en-US', this.dueDate.getFullYear() === year
-        ? { month: 'short', day: 'numeric' }
-        : { month: 'short', day: 'numeric', year: 'numeric' });
+      return (this.dueDate.getFullYear() === year ? FMT_EN_MD : FMT_EN_MDY).format(this.dueDate);
     }
     const start = this.dueDate, end = this.endDate;
     if (start.getFullYear() !== end.getFullYear()) {
-      const f = { month: 'short', day: 'numeric', year: 'numeric' };
-      return `${start.toLocaleDateString('en-US', f)} – ${end.toLocaleDateString('en-US', f)}`;
+      return `${FMT_EN_MDY.format(start)} – ${FMT_EN_MDY.format(end)}`;
     }
     if (start.getMonth() !== end.getMonth()) {
-      const f = { month: 'short', day: 'numeric' };
-      return `${start.toLocaleDateString('en-US', f)} – ${end.toLocaleDateString('en-US', f)}`;
+      return `${FMT_EN_MD.format(start)} – ${FMT_EN_MD.format(end)}`;
     }
     const dayPart = start.getFullYear() === year ? String(end.getDate()) : `${end.getDate()}, ${end.getFullYear()}`;
-    return `${start.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}–${dayPart}`;
+    return `${FMT_EN_MD.format(start)}–${dayPart}`;
   }
   getTimeLabel() {
     if (!this.dueTime) return '';
     const [h, m] = this.dueTime.split(':').map(Number);
     const d = new Date(); d.setHours(h, m);
-    return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    return FMT_TIME.format(d);
   }
 
   toJSON() {

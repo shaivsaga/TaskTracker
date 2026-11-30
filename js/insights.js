@@ -22,13 +22,11 @@ function localDayIndex(d) {
   return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY_MS);
 }
 
+const FMT_CLUSTER_MD = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
+const FMT_CLUSTER_MDY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
 function formatClusterDateLabel(d, refYear) {
-  return d.toLocaleDateString(
-    'en-US',
-    d.getFullYear() === refYear
-      ? { month: 'short', day: 'numeric' }
-      : { month: 'short', day: 'numeric', year: 'numeric' },
-  );
+  return (d.getFullYear() === refYear ? FMT_CLUSTER_MD : FMT_CLUSTER_MDY).format(d);
 }
 
 function formatClusterDateRange(startDate, endDate, refYear) {
@@ -38,15 +36,13 @@ function formatClusterDateRange(startDate, endDate, refYear) {
   const sy = startDate.getFullYear();
   const ey = endDate.getFullYear();
   if (sy !== ey) {
-    const f = { month: 'short', day: 'numeric', year: 'numeric' };
-    return `${startDate.toLocaleDateString('en-US', f)}–${endDate.toLocaleDateString('en-US', f)}`;
+    return `${FMT_CLUSTER_MDY.format(startDate)}–${FMT_CLUSTER_MDY.format(endDate)}`;
   }
-  const fShort = { month: 'short', day: 'numeric' };
   const yearSuffix = sy === refYear ? '' : `, ${sy}`;
   if (startDate.getMonth() === endDate.getMonth()) {
-    return `${startDate.toLocaleDateString('en-US', fShort)}–${endDate.getDate()}${yearSuffix}`;
+    return `${FMT_CLUSTER_MD.format(startDate)}–${endDate.getDate()}${yearSuffix}`;
   }
-  return `${startDate.toLocaleDateString('en-US', fShort)}–${endDate.toLocaleDateString('en-US', fShort)}${yearSuffix}`;
+  return `${FMT_CLUSTER_MD.format(startDate)}–${FMT_CLUSTER_MD.format(endDate)}${yearSuffix}`;
 }
 
 function parseYmdDate(raw) {
@@ -97,16 +93,8 @@ function taskStatusFor(task, progressMap) {
   return typeof task.status === 'string' ? task.status : 'not_started';
 }
 
-function pickBetterRollingMeta(prev, next) {
-  if (!prev) return next;
-  if (next.count !== prev.count) return next.count > prev.count ? next : prev;
-  if (next.within48hOfNow !== prev.within48hOfNow) return next.within48hOfNow ? next : prev;
-  return prev;
-}
-
 function computeRolling48hClusters(upcoming, resolvedNowMs, refYear) {
   const sorted = upcoming.slice().sort((a, b) => a.deadlineMs - b.deadlineMs || a.id.localeCompare(b.id));
-  const rollingById = new Map();
   const clusters = [];
   let r = 0;
   let bestEnd = -1;
@@ -117,34 +105,23 @@ function computeRolling48hClusters(upcoming, resolvedNowMs, refYear) {
       r++;
     }
     const size = r - l + 1;
-    const first = sorted[l];
-    const last = sorted[r];
-    const within48hOfNow = size >= 2 && (last.deadlineMs - resolvedNowMs <= WINDOW_48H_MS);
-    const dateRangeLabel = size >= 2
-      ? formatClusterDateRange(first.deadlineDate, last.deadlineDate, refYear)
-      : null;
-
-    for (let k = l; k <= r; k++) {
-      const id = sorted[k].id;
-      const candidate = { count: size, within48hOfNow, dateRangeLabel };
-      rollingById.set(id, pickBetterRollingMeta(rollingById.get(id), candidate));
-    }
-
     if (size >= 2 && r > bestEnd) {
       bestEnd = r;
+      const first = sorted[l];
+      const last = sorted[r];
       const slice = sorted.slice(l, r + 1);
       clusters.push({
         kind: 'rolling_48h',
         count: size,
         taskIds: slice.map((item) => item.id),
-        earliestMs: slice[0].deadlineMs,
-        latestMs: slice[slice.length - 1].deadlineMs,
-        within48hOfNow,
-        dateRangeLabel,
+        earliestMs: first.deadlineMs,
+        latestMs: last.deadlineMs,
+        within48hOfNow: last.deadlineMs - resolvedNowMs <= WINDOW_48H_MS,
+        dateRangeLabel: formatClusterDateRange(first.deadlineDate, last.deadlineDate, refYear),
       });
     }
   }
-  return { clusters, rollingById };
+  return clusters;
 }
 
 function sameIdSet(a, b) {
@@ -160,7 +137,6 @@ export function analyzeWorkload(tasks, progress = null, nowMs) {
   const nowYear = nowDate.getFullYear();
 
   const items = [];
-  const taskMetaById = {};
   const subjectMap = new Map();
 
   for (const task of Array.isArray(tasks) ? tasks : []) {
@@ -197,18 +173,6 @@ export function analyzeWorkload(tasks, progress = null, nowMs) {
         dueNext72h: false,
         notStarted: status === 'not_started',
       });
-      taskMetaById[id] = {
-        open: true,
-        overdue: false,
-        dueToday: false,
-        dueSoon: false,
-        dayKey: null,
-        dateLabel: null,
-        sameDayCount: 0,
-        rolling48hCount: 0,
-        rolling48hWithinNow: false,
-        rolling48hRangeLabel: null,
-      };
       continue;
     }
 
@@ -238,19 +202,6 @@ export function analyzeWorkload(tasks, progress = null, nowMs) {
       dueNext72h,
       notStarted: status === 'not_started',
     });
-
-    taskMetaById[id] = {
-      open: true,
-      overdue,
-      dueToday,
-      dueSoon,
-      dayKey,
-      dateLabel,
-      sameDayCount: 0,
-      rolling48hCount: 0,
-      rolling48hWithinNow: false,
-      rolling48hRangeLabel: null,
-    };
   }
 
   const overdueIds = [];
@@ -303,18 +254,7 @@ export function analyzeWorkload(tasks, progress = null, nowMs) {
     .filter((group) => group.count >= 2)
     .sort((a, b) => a.dayKey.localeCompare(b.dayKey));
 
-  for (const group of byDay.values()) {
-    for (const id of group.taskIds) {
-      taskMetaById[id].sameDayCount = group.count;
-    }
-  }
-
-  const { clusters: rolling48hClusters, rollingById } = computeRolling48hClusters(upcomingDated, resolvedNowMs, nowYear);
-  for (const [id, info] of rollingById.entries()) {
-    taskMetaById[id].rolling48hCount = info.count;
-    taskMetaById[id].rolling48hWithinNow = info.within48hOfNow;
-    taskMetaById[id].rolling48hRangeLabel = info.dateRangeLabel;
-  }
+  const rolling48hClusters = computeRolling48hClusters(upcomingDated, resolvedNowMs, nowYear);
 
   const subjectCounts = [...subjectMap.values()].sort((a, b) => {
     if (a.openCount !== b.openCount) return b.openCount - a.openCount;
@@ -378,7 +318,6 @@ export function analyzeWorkload(tasks, progress = null, nowMs) {
     sameDayClusters,
     rolling48hClusters,
     subjectCounts,
-    taskMetaById,
     notices,
   };
 }

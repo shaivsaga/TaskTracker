@@ -699,8 +699,11 @@ async function main() {
       admin: true,
       storage: { class_tasks_view_class: 'list', class_tasks_view_admin: 'list', class_tasks_draft: draft, class_tasks_progress: JSON.stringify(progress) },
     });
-    for (const list of await cdp.evaluate(READ_LISTS)) {
-      if (list.state === 'missing') continue;
+    for (const [page, id] of [['class-tasks', 'class-task-list'], ['my-tasks', 'task-list'], ['done', 'done-list'], ['past', 'past-list']]) {
+      await click(cdp, `.nav-item[data-page="${page}"]`);
+      await waitUntil(cdp, `!document.getElementById('page-${page}')?.hidden`);
+      const list = (await cdp.evaluate(READ_LISTS)).find((l) => l.id === id);
+      if (!list || list.state === 'missing') continue;
       check('list ' + list.id, list.role === 'list' && list.rowsOk && list.titled && list.rows > 0,
         'role=' + list.role + ' rows=' + list.rows + ' listitem=' + list.rowsOk + ' title-button=' + list.titled);
     }
@@ -730,6 +733,42 @@ async function main() {
       }
       const closed = opened ? !(await cdp.evaluate(dialogOpen)) : false;
       check('keys ' + view, focused && opened && closed, 'focus=' + focused + ' enter-opens=' + opened + ' escape-closes=' + closed);
+    }
+
+    // 5a. minute-timer refresh preserves keyboard focus on the focused task row control
+    {
+      const { identifier } = await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `(() => {
+          const orig = window.setInterval;
+          window.__auditMinuteTick = null;
+          window.setInterval = function(fn, delay, ...args) {
+            if (delay === 60000) window.__auditMinuteTick = fn;
+            return orig.call(window, fn, delay, ...args);
+          };
+        })();`,
+      });
+      try {
+        await boot(cdp, 1280, { storage: { class_tasks_view_class: 'list' } });
+      } finally {
+        await cdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+      }
+      const timerFocus = await cdp.evaluate(`(() => {
+        const el = document.querySelector('#class-task-list .task-row button.task-row-title');
+        if (!el || typeof window.__auditMinuteTick !== 'function') return { ok: false };
+        const taskId = el.closest('[data-task-id]')?.dataset.taskId || null;
+        el.focus();
+        const before = document.activeElement === el;
+        window.__auditMinuteTick();
+        const after = document.activeElement;
+        return {
+          ok: !!(before && taskId && after && after.matches('button.task-row-title')
+            && after.closest('[data-task-id]')?.dataset.taskId === taskId),
+          before,
+          afterTag: after ? after.tagName : null,
+          sameTask: after?.closest?.('[data-task-id]')?.dataset.taskId === taskId,
+        };
+      })()`);
+      check('minute-timer refresh preserves task focus', timerFocus.ok, JSON.stringify(timerFocus));
     }
 
     // 5b. closing the dialog rerenders the page, so the opener is gone. Focus must land on that

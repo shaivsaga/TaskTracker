@@ -236,17 +236,16 @@ document.querySelector('#admin-subject-filter')?.addEventListener('change', (e) 
 
 document.querySelector('#class-task-search').addEventListener('input', (e) => {
   state.classSearchQuery = e.target.value;
-  tasks.renderClassTasks();
-
+  tasks.renderClassTasks({ refreshInsights: false });
 });
 
 document.querySelector('#class-subject-filter').addEventListener('change', (e) => {
   state.classSubjectFilter = e.target.value;
-  tasks.renderClassTasks();
+  tasks.renderClassTasks({ refreshInsights: false });
 });
 document.querySelector('#class-status-filter').addEventListener('change', (e) => {
   state.classStatusFilter = e.target.value;
-  tasks.renderClassTasks();
+  tasks.renderClassTasks({ refreshInsights: false });
 });
 
 function startNewTask() {
@@ -297,7 +296,8 @@ document.querySelectorAll('.view-tab[data-view]').forEach((b) => {
       if (sel) sel.value = '';
     }
     setView(scope, nextView);
-    if (clearClassStatus) tasks.renderClassTasks();
+    if (scope === 'class') tasks.renderClassTasks({ refreshInsights: false });
+    else tasks.renderAllTasks();
   });
 });
 
@@ -932,8 +932,11 @@ function init() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) loadPublished(); });
 
   document.addEventListener('app:page-shown', (e) => {
-    if (e && e.detail && e.detail.page === 'calendar') {
+    const page = e && e.detail && e.detail.page;
+    if (page === 'calendar') {
       ensureCalendarModules().then((m) => m && m.calendar.renderCalendar());
+    } else if (page === 'class-tasks' || page === 'my-tasks' || page === 'done' || page === 'past') {
+      tasks.renderAllTasks();
     }
   });
 

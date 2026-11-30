@@ -79,6 +79,8 @@ export async function checkDraftBase({ editor, peer, boot, click, waitUntil, fix
   await editor.evaluate('window.releaseReceipt()');
   assert.ok(await waitUntil(editor, "document.querySelector('#publish-overlay').hidden"));
   assert.equal(await editor.evaluate(`${live}.revision`), 5, 'late receipt cannot rewind the cached board');
+  await click(editor, '.nav-item[data-page="class-tasks"]');
+  assert.ok(await waitUntil(editor, "!document.getElementById('page-class-tasks')?.hidden"));
   assert.ok(await editor.evaluate("document.querySelector('#class-task-list').textContent.includes('Newest published title')"), 'class view stays current');
   assert.equal(await editor.evaluate(`${local}.baseRevision`), 4, 'the draft owns its acknowledged commit');
 }
