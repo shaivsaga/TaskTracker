@@ -15,6 +15,8 @@ export const state = {
   statusPopoverEl: null,
   announcements: [],
   verifiedRevision: 0,
+  publishedRevision: 0,
+  draftBaseRevision: null,
   verifiedDeletedIds: [],
   adminRevision: 0,
   catalog: [],

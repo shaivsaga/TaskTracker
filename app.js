@@ -92,6 +92,8 @@ tasks.init({
 
 function setPublished(data) {
   const board = normalizeBoard(data) || { tasks: [], announcements: [] };
+  state.publishedRevision = Number.isSafeInteger(board.revision) && board.revision >= 0 ? board.revision : 0;
+  if (state.isAdmin) state.draftBaseRevision ??= state.publishedRevision;
   state.publishedTasks = board.tasks.map((o) => Task.fromJSON(o));
   state.publishedAnnouncements = board.announcements;
   state.publishedCatalog = Array.isArray(board.subjects) ? board.subjects.map((s) => ({ ...s })) : [];

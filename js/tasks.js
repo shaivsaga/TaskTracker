@@ -156,13 +156,14 @@ export function confirmDialog({ title, message, okLabel, onConfirm, onCancel, op
 export function saveTasks() {
   const steps = [];
   const progressOk = writeJSON(KEYS.progress, state.progress);
+  if (state.isAdmin) state.draftBaseRevision ??= 0;
   const draftOk = !state.isAdmin || writeJSON(KEYS.draft, {
     schemaVersion: 2,
     tasks: myTasks.map((t) => t.toJSON()),
     announcements: state.announcements,
     subjects: state.draftSubjects,
     ...(state.hasDraftSchedule ? { schedule: state.draftSchedule } : {}),
-    baseRevision: Number.isSafeInteger(state.verifiedRevision) ? state.verifiedRevision : null,
+    baseRevision: state.draftBaseRevision,
   });
   if (!progressOk) steps.push('progress');
   if (!draftOk) steps.push('draft');
@@ -188,7 +189,10 @@ export function loadTasks() {
   state.progress = readJSON(KEYS.progress, {});
   if (!state.isAdmin) return;
   migrateLegacy();
-  const draft = readJSON(KEYS.draft, { tasks: [], announcements: [] });
+  const draft = readJSON(KEYS.draft, null);
+  if (!draft) return;
+  // Legacy drafts with no known base must go through conflict review on a versioned board.
+  state.draftBaseRevision = Number.isSafeInteger(draft.baseRevision) && draft.baseRevision >= 0 ? draft.baseRevision : 0;
   myTasks.length = 0;
   (draft.tasks || []).forEach((o) => myTasks.push(Task.fromJSON(o)));
   state.announcements = Array.isArray(draft.announcements) ? draft.announcements : [];

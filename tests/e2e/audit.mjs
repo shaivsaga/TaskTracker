@@ -39,13 +39,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { checkDraftBase } from './draft-base.mjs';
 import { runClassFilterChecks } from './class-filters.mjs';
 import { runUiBehaviorChecks } from './ui-behaviors.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import net from 'node:net';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const BOOLEAN_ARGS = new Set(['require-browser']);
+const BOOLEAN_ARGS = new Set(['require-browser', 'draft-base']);
 const args = {};
 for (let i = 2; i < process.argv.length; i++) {
   const a = process.argv[i];
@@ -234,8 +235,7 @@ function disposeProfile(proc, profile) {
   });
 }
 
-async function tryLaunch(command) {
-  const debugPort = PORT + 1;
+async function tryLaunch(command, debugPort) {
   let profile;
   try { profile = fs.mkdtempSync(path.join(os.tmpdir(), 'tt-audit-')); } catch (e) { return { status: 'failed', message: 'profile: ' + e.message }; }
   let proc;
@@ -290,13 +290,13 @@ async function tryLaunch(command) {
 
 // Try each installed Chromium-family candidate. ENOENT means "not here" (optional locally);
 // a process that starts and then dies is a broken installed browser and must fail, never SKIP.
-export async function launchBrowser() {
+export async function launchBrowser(debugPort = PORT + 1) {
   const explicit = args.edge || process.env.AUDIT_BROWSER;
   const candidates = explicit ? [explicit] : DEFAULT_BROWSERS;
   let missing = null;
   for (const command of candidates) {
     if (path.isAbsolute(command) && !fs.existsSync(command)) continue;
-    const result = await tryLaunch(command);
+    const result = await tryLaunch(command, debugPort);
     if (result.status === 'ok') return result;
     if (result.status === 'failed') return result;
     missing = result.message;
@@ -512,7 +512,10 @@ function phpSandbox(fixture) {
   }
   for (const d of PHP_APP_DIRS) {
     const src = path.join(ROOT, d);
-    if (fs.existsSync(src)) fs.cpSync(src, path.join(root, d), { recursive: true });
+    if (fs.existsSync(src)) fs.cpSync(src, path.join(root, d), {
+      recursive: true,
+      filter: file => d !== 'api' || file === src || path.extname(file) === '.php',
+    });
   }
   const token = randomBytes(32).toString('hex');
   fs.mkdirSync(path.join(root, 'data', 'sessions'), { recursive: true });
@@ -580,7 +583,9 @@ async function main() {
     console.error('FAIL: browser launch failed: ' + browser.message);
     return 1;
   }
-  const fixture = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
+  const fixture = args['draft-base']
+    ? { tasks: [{ id: 'essay', title: 'Essay', subject: 'PE' }], announcements: [], subjects: [{ code: 'PE', name: 'PE', color: '#58affc', active: true }] }
+    : JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
   const draft = JSON.stringify({ tasks: fixture.tasks, announcements: fixture.announcements });
   const progress = deriveProgress(fixture);
   let php = null;
@@ -595,6 +600,16 @@ async function main() {
   const server = php ? null : await listen(createAuditServer());
   const { cdp } = browser;
   try {
+    if (args['draft-base']) {
+      if (!php) throw new Error('--draft-base requires a temporary PHP origin (--php <executable>)');
+      const second = await launchBrowser(Number(args.port || 8110) + 2);
+      if (second.status !== 'ok') throw new Error(second.message);
+      try {
+        await checkDraftBase({ editor: cdp, peer: second.cdp, boot, click, waitUntil, fixture });
+      } finally { await second.close(); }
+      console.log('PASS  two-editor draft base across refresh, reload and rebase');
+      return 0;
+    }
     // 0. the harness itself: the browser clock is frozen (the injection lands on the next document,
     // so load one before reading it).
     await cdp.navigate('http://127.0.0.1:' + PORT + '/index.html');

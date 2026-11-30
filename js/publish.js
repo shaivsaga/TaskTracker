@@ -192,9 +192,9 @@ export function updateAdminBar(diff) {
   $('#nav-admin').setAttribute('aria-label', diff.total ? `Admin, ${diff.total} unpublished ${diff.total === 1 ? 'change' : 'changes'}` : 'Admin');
 }
 
-export async function restoreDraft(snap) {
+export async function restoreDraft(snap, baseRevision = 0) {
   const out = await store.replaceDraft(snap, {
-    myTasks, Task, syncCatalog, applyProgress, saveTasks, renderAllTasks, renderAnnouncements, showToast,
+    myTasks, Task, syncCatalog, applyProgress, saveTasks, renderAllTasks, renderAnnouncements, showToast, baseRevision,
     validateSchedule, renderScheduleEditor, renderScheduleView,
   });
   return out.ok;
@@ -363,6 +363,7 @@ function renderHistory() {
     });
     preview.addEventListener('click', () => { detail.hidden = !detail.hidden; });
     restore.addEventListener('click', async () => {
+      const previousBase = state.draftBaseRevision;
       const prevHasDraftSchedule = state.hasDraftSchedule;
       const before = Object.hasOwn(it.snap || {}, 'schedule')
         ? { ...snapshot(), schedule: state.draftSchedule ? JSON.parse(JSON.stringify(state.draftSchedule)) : null }
@@ -375,7 +376,7 @@ function renderHistory() {
       updateAdminBar(diffDraft());
       hideOverlay(dom.historyOverlay);
       showToast('Restored to draft. Nothing is live until you publish.', 'Undo', async () => {
-        if (await restoreDraft(before)) {
+        if (await restoreDraft(before, previousBase)) {
           state.hasDraftSchedule = prevHasDraftSchedule;
           saveTasks();
           updateAdminBar(diffDraft());
@@ -456,10 +457,12 @@ $('#publish-rebase').addEventListener('click', async () => {
     $('#publish-error').hidden = false;
     return;
   }
+  state.draftBaseRevision = board.revision;
   setPublished(board);
+  const saved = saveTasks();
   updateAdminBar(diffDraft());
   updatePublishPreview();
-  showToast('Now publishing over the newer board. Review your draft, then publish again.');
+  if (saved) showToast('Now publishing over the newer board. Review your draft, then publish again.');
   $('#publish-submit').focus();
 });
 
@@ -474,12 +477,12 @@ $('#publish-form').addEventListener('submit', async (e) => {
   err.hidden = true;
   try {
     const note = $('#publish-note').value.trim();
+    const baseRevision = state.draftBaseRevision ?? 0;
+    const snap = snapshot();
     let body;
     if (clearing) {
       body = { tasks: [], announcements: [], note, clearBoard: { confirm: CLEAR_PHRASE, expectedCount: state.publishedTasks.length } };
     } else {
-      const snap = snapshot();
-
       const adopted = await adoptInlineImages(snap.tasks, files);
       if (adopted.count) {
         snap.tasks = adopted.tasks;
@@ -495,7 +498,6 @@ $('#publish-form').addEventListener('submit', async (e) => {
       throw new Error(`These subjects are not configured: ${unknown.join(', ')}. Add them to the catalogue before publishing.`);
     }
     const sentSubjects = body.subjects ?? (catalog ? catalog.forPublish(body.tasks) : []);
-    const baseRevision = state.verifiedRevision;
     const intentPayload = {
       baseRevision,
       tasks: body.tasks,
@@ -513,7 +515,7 @@ $('#publish-form').addEventListener('submit', async (e) => {
       ...body,
       subjects: sentSubjects,
     };
-    const sentFingerprint = JSON.stringify(snapshot());
+    const sentFingerprint = JSON.stringify(snap);
     const res = await fetch(API.publish, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -542,13 +544,14 @@ $('#publish-form').addEventListener('submit', async (e) => {
     if (!board) throw new Error('Published, but the response was unreadable. Reload to check.');
     writeJSON(KEYS.cache, board);
 
-    const cleanMatch = JSON.stringify(snapshot()) === sentFingerprint;
+    const cleanMatch = (state.draftBaseRevision ?? 0) === baseRevision && JSON.stringify(snapshot()) === sentFingerprint;
     if (!clearing && cleanMatch) {
       state.hasDraftSchedule = false;
     }
     store.adoptAuthoritativeBoard(board, { onPersistError: () => showToast('Could not update saved progress on this device.') });
     setPublished(board);
-    if (!clearing && cleanMatch) {
+    if (cleanMatch) {
+      state.draftBaseRevision = state.publishedRevision;
       saveTasks();
     }
     hideOverlay(dom.publishOverlay);
@@ -609,6 +612,7 @@ $('#btn-apply').addEventListener('click', openPublishDialog);
 $('#btn-preview').addEventListener('click', () => setPreview(true));
 $('#preview-exit').addEventListener('click', () => setPreview(false));
 const runDiscard = async () => {
+  const previousBase = state.draftBaseRevision;
   const prevHasDraftSchedule = state.hasDraftSchedule;
   const before = snapshot();
   const ok = await restoreDraft({
@@ -616,13 +620,13 @@ const runDiscard = async () => {
     announcements: state.publishedAnnouncements,
     subjects: state.liveBoard && Array.isArray(state.liveBoard.subjects) ? state.liveBoard.subjects : [],
     schedule: state.publishedSchedule ? JSON.parse(JSON.stringify(state.publishedSchedule)) : null,
-  });
+  }, state.publishedRevision);
   if (ok) {
     state.hasDraftSchedule = false;
     saveTasks();
     updateAdminBar(diffDraft());
     showToast('Draft reset to published', 'Undo', async () => {
-      if (await restoreDraft(before)) {
+      if (await restoreDraft(before, previousBase)) {
         state.hasDraftSchedule = prevHasDraftSchedule;
         saveTasks();
         updateAdminBar(diffDraft());

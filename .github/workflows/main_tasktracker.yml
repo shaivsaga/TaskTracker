@@ -48,6 +48,8 @@ jobs:
       # --require-browser turns a missing browser into a failure instead of a green SKIP.
       - name: Run browser audit
         run: node tests/e2e/audit.mjs --port 8255 --require-browser
+      - name: Verify draft ownership across two editors
+        run: node tests/e2e/audit.mjs --port 8255 --require-browser --php php --draft-base
 
   build:
     if: github.event_name != 'pull_request'
