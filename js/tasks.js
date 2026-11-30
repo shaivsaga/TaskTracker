@@ -518,7 +518,7 @@ function clearClassFilters() {
   if (search) search.value = '';
   if (subject) subject.value = '';
   if (status) status.value = '';
-  renderClassTasks();
+  renderClassTasks({ refreshInsights: false });
   if (search) search.focus();
 }
 const fallbackDayDiff = (d) => {
@@ -576,9 +576,11 @@ function createRowDate(text, iconName) {
   due.append(label);
   return due;
 }
-export function renderClassTasks() {
+export function renderClassTasks({ refreshInsights = true } = {}) {
   const focusSnap = captureTaskFocus();
-  try { insightsUi?.refresh?.(); } catch (e) {}
+  if (refreshInsights) {
+    try { insightsUi?.refresh?.(); } catch (e) {}
+  }
   const board = document.querySelector('#class-board');
   const view = activeTaskView('#page-class-tasks');
   const all = classTasksSource().filter((t) => !t.isPast());

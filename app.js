@@ -236,17 +236,16 @@ document.querySelector('#admin-subject-filter')?.addEventListener('change', (e) 
 
 document.querySelector('#class-task-search').addEventListener('input', (e) => {
   state.classSearchQuery = e.target.value;
-  tasks.renderClassTasks();
-
+  tasks.renderClassTasks({ refreshInsights: false });
 });
 
 document.querySelector('#class-subject-filter').addEventListener('change', (e) => {
   state.classSubjectFilter = e.target.value;
-  tasks.renderClassTasks();
+  tasks.renderClassTasks({ refreshInsights: false });
 });
 document.querySelector('#class-status-filter').addEventListener('change', (e) => {
   state.classStatusFilter = e.target.value;
-  tasks.renderClassTasks();
+  tasks.renderClassTasks({ refreshInsights: false });
 });
 
 function startNewTask() {
@@ -297,7 +296,7 @@ document.querySelectorAll('.view-tab[data-view]').forEach((b) => {
       if (sel) sel.value = '';
     }
     setView(scope, nextView);
-    if (scope === 'class') tasks.renderClassTasks();
+    if (scope === 'class') tasks.renderClassTasks({ refreshInsights: false });
     else tasks.renderAllTasks();
   });
 });
