@@ -11,7 +11,24 @@ jobs:
   tlc-board-sync:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - name: Read pinned tla2tools release
+        id: tla-pin
+        run: |
+          version="$(sed -n 's/^TLA_VERSION="\([^"]*\)"$/\1/p' tests/formal/run-tlc.sh)"
+          sha256="$(sed -n 's/^TLA_SHA256="\([^"]*\)"$/\1/p' tests/formal/run-tlc.sh)"
+          if [ -z "$version" ] || [ -z "$sha256" ]; then
+            echo "::error::Could not extract TLA_VERSION/TLA_SHA256 from tests/formal/run-tlc.sh"
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "sha256=${sha256}" >> "$GITHUB_OUTPUT"
+          echo "TLA_CACHE_DIR=${RUNNER_TEMP}/tasktracker-tla" >> "$GITHUB_ENV"
+      - name: Cache tla2tools.jar
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/tasktracker-tla
+          key: tla2tools-${{ runner.os }}-${{ steps.tla-pin.outputs.version }}-${{ steps.tla-pin.outputs.sha256 }}
       - name: Check BoardSync TLA+ invariants
         run: bash tests/formal/run-tlc.sh BoardSync.cfg
       - name: Prove BoardSync model fails on all three bug controls
@@ -37,8 +54,8 @@ jobs:
   php-js-replay:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - uses: shivammathur/setup-php@v2

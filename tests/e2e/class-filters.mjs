@@ -39,19 +39,18 @@ const ADMIN_LAYOUT = `(() => {
     listVisible: list.getClientRects().length > 0, saved: localStorage.getItem('class_tasks_view_admin') };
 })()`;
 
-const tick = (sleep) => sleep(120);
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
-async function waitFor(cdp, sleep, expression, tries = 30) {
+async function waitFor(cdp, sleep, expression, tries = 60) {
   for (let i = 0; i < tries; i++) {
     if (await cdp.evaluate(expression)) return true;
-    await sleep(100);
+    await sleep(15);
   }
   return false;
 }
 const read = (cdp) => cdp.evaluate(READ);
 
-async function setValue(cdp, sleep, id, value, eventName) {
+async function setValue(cdp, nextFrame, id, value, eventName) {
   await cdp.evaluate(`(() => {
     const el = document.getElementById(${JSON.stringify(id)});
     if (!el) return false;
@@ -59,7 +58,7 @@ async function setValue(cdp, sleep, id, value, eventName) {
     el.dispatchEvent(new Event(${JSON.stringify(eventName)}, { bubbles: true }));
     return el.value;
   })()`);
-  await tick(sleep);
+  await nextFrame(cdp);
 }
 
 async function focus(cdp, selector) {
@@ -90,7 +89,7 @@ const restoreFetch = (cdp) => cdp.evaluate(`(() => {
   return true;
 })()`);
 
-export async function runClassFilterChecks({ cdp, boot, check, click, sleep, pressKey, pressEnter, fixture, FIXTURE_INSTANT }) {
+export async function runClassFilterChecks({ cdp, boot, check, click, sleep, nextFrame, waitUntil, pressKey, pressEnter, fixture, FIXTURE_INSTANT }) {
   const stamp = FIXTURE_INSTANT - 3600e3;
   const done = JSON.stringify({ fx003: { status: 'done', movedAt: stamp } });
   const doing = JSON.stringify({ fx003: { status: 'in_progress', movedAt: stamp } });
@@ -104,25 +103,25 @@ export async function runClassFilterChecks({ cdp, boot, check, click, sleep, pre
   let r = await read(cdp);
   check('class filters baseline', r.rows === 20 && r.board === 0 && r.subjectOptions === 11,
     'rows ' + r.rows + ' board ' + r.board + ' subject options ' + r.subjectOptions);
-  await setValue(cdp, sleep, 'class-subject-filter', 'GENSCI', 'change');
+  await setValue(cdp, nextFrame, 'class-subject-filter', 'GENSCI', 'change');
   r = await read(cdp);
   check('class subject filter', r.rows === 3 && r.board === 0 && r.subjectOptions === 11,
     'rows ' + r.rows + ' board ' + r.board + ' subject options ' + r.subjectOptions);
-  await setValue(cdp, sleep, 'class-status-filter', 'done', 'change');
+  await setValue(cdp, nextFrame, 'class-status-filter', 'done', 'change');
   r = await read(cdp);
   check('class options under status', r.subjectOptions === 11, 'subject options ' + r.subjectOptions + ' status "' + r.status + '"');
-  await setValue(cdp, sleep, 'class-status-filter', 'not_started', 'change');
-  await setValue(cdp, sleep, 'class-task-search', 'Noli', 'input');
+  await setValue(cdp, nextFrame, 'class-status-filter', 'not_started', 'change');
+  await setValue(cdp, nextFrame, 'class-task-search', 'Noli', 'input');
   r = await read(cdp);
   check('class filters no matches', r.rows === 0 && r.empty === 'No tasks match these filters. Clear filters' && r.clear,
     'rows ' + r.rows + ' empty "' + r.empty + '" clear ' + r.clear);
   await click(cdp, '#class-task-list .list-empty button');
-  await tick(sleep);
+  await nextFrame(cdp);
   r = await read(cdp);
   check('class clear resets all', r.rows === 20 && r.subject === '' && r.status === '' && r.search === '' && r.activeId === 'class-task-search',
     'rows ' + r.rows + ' subject "' + r.subject + '" status "' + r.status + '" focus ' + r.activeId);
-  await setValue(cdp, sleep, 'class-subject-filter', 'GENSCI', 'change');
-  await setValue(cdp, sleep, 'class-status-filter', 'done', 'change');
+  await setValue(cdp, nextFrame, 'class-subject-filter', 'GENSCI', 'change');
+  await setValue(cdp, nextFrame, 'class-status-filter', 'done', 'change');
   const beforeReload = (await read(cdp)).progress;
   await cdp.evaluate('location.reload()');
   const reloaded = await waitFor(cdp, sleep, 'document.readyState === "complete" && document.querySelectorAll("#class-task-list .task-row").length === 20');
@@ -132,43 +131,45 @@ export async function runClassFilterChecks({ cdp, boot, check, click, sleep, pre
 
   // Desktop Board hides only the Status select; Subject and search filter both views, and List -> Board clears Status.
   await boot(cdp, 1280, { storage: { ...asList, class_tasks_progress: done } });
-  await setValue(cdp, sleep, 'class-subject-filter', 'GENSCI', 'change');
-  await setValue(cdp, sleep, 'class-status-filter', 'not_started', 'change');
+  await setValue(cdp, nextFrame, 'class-subject-filter', 'GENSCI', 'change');
+  await setValue(cdp, nextFrame, 'class-status-filter', 'not_started', 'change');
   r = await read(cdp);
   const statusOnList = r.rows === 3 && r.subject === 'GENSCI' && r.status === 'not_started';
   await click(cdp, '#page-class-tasks .view-tab[data-view="board"]');
-  await tick(sleep);
+  await nextFrame(cdp);
   r = await read(cdp);
   const statusHiddenOnBoard = await cdp.evaluate(`getComputedStyle(document.getElementById('class-status-filter')).display === 'none'`);
   check('class board hides status filter and clears status', statusOnList && r.filtersDisplay !== 'none' && statusHiddenOnBoard && r.boardVisible && !r.listVisible && r.status === '',
     'statusOnList ' + statusOnList + ' filters ' + r.filtersDisplay + ' statusHidden ' + statusHiddenOnBoard + ' status "' + r.status + '"');
   check('class board applies subject filter and ignores status', r.board === 3, 'board ' + r.board + ' subject "' + r.subject + '" status "' + r.status + '"');
-  await setValue(cdp, sleep, 'class-subject-filter', '', 'change');
-  await setValue(cdp, sleep, 'class-task-search', 'statistical', 'input');
+  await setValue(cdp, nextFrame, 'class-subject-filter', '', 'change');
+  await setValue(cdp, nextFrame, 'class-task-search', 'statistical', 'input');
   r = await read(cdp);
   check('class board still searches', r.board === 1, 'board cards ' + r.board + ' for "statistical"');
-  await setValue(cdp, sleep, 'class-task-search', '', 'input');
-  await setValue(cdp, sleep, 'class-subject-filter', 'GENSCI', 'change');
+  await setValue(cdp, nextFrame, 'class-task-search', '', 'input');
+  await setValue(cdp, nextFrame, 'class-subject-filter', 'GENSCI', 'change');
   await click(cdp, '#page-class-tasks .view-tab[data-view="list"]');
-  await tick(sleep);
+  await nextFrame(cdp);
   r = await read(cdp);
   check('class list keeps subject and cleared status', r.view === 'list' && r.rows >= 3 && r.subject === 'GENSCI' && r.status === '',
     'rows ' + r.rows + ' subject "' + r.subject + '" status "' + r.status + '"');
 
   // Regular In progress -> Done leaves the filtered list; focus, live feedback and Undo recover it.
   await boot(cdp, 1280, { storage: { ...asList, class_tasks_progress: doing } });
-  await setValue(cdp, sleep, 'class-status-filter', 'in_progress', 'change');
+  await setValue(cdp, nextFrame, 'class-status-filter', 'in_progress', 'change');
   await focus(cdp, '#class-task-list .task-row[data-task-id="fx003"] .status-check');
   await pressEnter(cdp);
   await pressKey(cdp, 'ArrowDown', 'ArrowDown', 40);
   await pressEnter(cdp);
-  await sleep(200);
+  await waitUntil(cdp, `document.querySelectorAll('#class-task-list .task-row').length === 0 && !document.getElementById('toast').hidden && !!document.getElementById('action-feedback').textContent.trim()`);
+  await nextFrame(cdp);
   r = await read(cdp);
   check('class regular removal', r.rows === 0 && r.activeId === 'class-status-filter' && r.toast
     && /Marked done/.test(r.toastText) && /Hidden by the Status filter/.test(r.toastText) && /Hidden by the Status filter/.test(r.feedback),
     'rows ' + r.rows + ' focus ' + r.activeId + ' toast "' + r.toastText + '" live "' + r.feedback + '"');
   await click(cdp, '#toast-action');
-  await sleep(250);
+  await waitUntil(cdp, `document.querySelectorAll('#class-task-list .task-row').length === 1`);
+  await nextFrame(cdp);
   r = await read(cdp);
   check('class regular undo', r.rows === 1 && r.rowIds[0] === 'fx003' && r.status === 'in_progress'
     && r.activeTask === 'fx003' && JSON.parse(r.progress || '{}').fx003?.status === 'in_progress',
@@ -176,19 +177,21 @@ export async function runClassFilterChecks({ cdp, boot, check, click, sleep, pre
 
   // Reopening Done -> Not started acts immediately with the same filtered-removal feedback and Undo path.
   await boot(cdp, 1280, { storage: { ...asList, class_tasks_progress: done } });
-  await setValue(cdp, sleep, 'class-status-filter', 'done', 'change');
+  await setValue(cdp, nextFrame, 'class-status-filter', 'done', 'change');
   await focus(cdp, '#class-task-list .task-row[data-task-id="fx003"] .status-check');
   await pressEnter(cdp);
   await pressKey(cdp, 'ArrowUp', 'ArrowUp', 38);
   await pressKey(cdp, 'ArrowUp', 'ArrowUp', 38);
   await pressEnter(cdp);
-  await sleep(300);
+  await waitUntil(cdp, `document.querySelectorAll('#class-task-list .task-row').length === 0 && !document.getElementById('toast').hidden && !!document.getElementById('action-feedback').textContent.trim()`);
+  await nextFrame(cdp);
   r = await read(cdp);
   check('class reopened removal', r.rows === 0 && r.activeId === 'class-status-filter' && r.toast
     && /Marked not started/.test(r.toastText) && /Hidden by the Status filter/.test(r.toastText),
     'rows ' + r.rows + ' focus ' + r.activeId + ' toast "' + r.toastText + '"');
   await click(cdp, '#toast-action');
-  await sleep(250);
+  await waitUntil(cdp, `document.querySelectorAll('#class-task-list .task-row').length === 1`);
+  await nextFrame(cdp);
   r = await read(cdp);
   check('class reopened undo', r.rows === 1 && r.rowIds[0] === 'fx003' && r.status === 'done'
     && r.activeTask === 'fx003' && JSON.parse(r.progress || '{}').fx003?.status === 'done',
@@ -196,18 +199,21 @@ export async function runClassFilterChecks({ cdp, boot, check, click, sleep, pre
 
   // A dialog stays in front while its task is filtered out; closing returns to Status.
   await boot(cdp, 1280, { storage: { ...asList, class_tasks_progress: doing } });
-  await setValue(cdp, sleep, 'class-status-filter', 'in_progress', 'change');
+  await setValue(cdp, nextFrame, 'class-status-filter', 'in_progress', 'change');
   await click(cdp, '#class-task-list .task-row[data-task-id="fx003"] .task-row-title');
-  await sleep(200);
+  await waitUntil(cdp, `!document.getElementById('task-dialog-overlay').hidden`);
+  await nextFrame(cdp);
   await click(cdp, '#dialog-status-btn');
   await pressKey(cdp, 'ArrowDown', 'ArrowDown', 40);
   await pressEnter(cdp);
-  await sleep(200);
+  await waitUntil(cdp, `document.querySelectorAll('#class-task-list .task-row').length === 0`);
+  await nextFrame(cdp);
   r = await read(cdp);
   check('class dialog keeps focus', r.dialogOpen && r.activeId === 'dialog-status-btn' && r.rows === 0,
     'dialog ' + r.dialogOpen + ' focus ' + r.activeId + ' rows ' + r.rows);
   await pressKey(cdp, 'Escape', 'Escape', 27);
-  await sleep(300);
+  await waitUntil(cdp, `document.getElementById('task-dialog-overlay').hidden`);
+  await nextFrame(cdp);
   r = await read(cdp);
   check('class dialog close focus', !r.dialogOpen && r.activeId === 'class-status-filter', 'dialog ' + r.dialogOpen + ' focus ' + r.activeId);
 
@@ -234,7 +240,8 @@ export async function runClassFilterChecks({ cdp, boot, check, click, sleep, pre
     && mobileAdmin.board === 'none' && mobileAdmin.list !== 'none' && mobileAdmin.saved === 'board',
     'tabs ' + mobileAdmin.tabs + ' board ' + mobileAdmin.board + ' list ' + mobileAdmin.list + ' saved ' + mobileAdmin.saved);
   await cdp.setMetrics(1280, 900);
-  await sleep(300);
+  await waitUntil(cdp, `window.innerWidth === 1280`);
+  await nextFrame(cdp);
   const desktopAdmin = await cdp.evaluate(ADMIN_LAYOUT);
   check('class desktop resize restores board', desktopAdmin.view === 'board' && desktopAdmin.boardVisible && !desktopAdmin.listVisible
     && desktopAdmin.tabs !== 'none' && desktopAdmin.saved === 'board',
@@ -248,7 +255,8 @@ export async function runClassFilterChecks({ cdp, boot, check, click, sleep, pre
     const hidden = await cdp.evaluate(`(() => { const box = document.getElementById('announce-public');
       return getComputedStyle(box).display === 'none' && box.getClientRects().length === 0; })()`);
     await click(cdp, '.nav-item[data-page="my-tasks"]');
-    await sleep(200);
+    await waitUntil(cdp, `!document.getElementById('page-my-tasks').hidden`);
+    await nextFrame(cdp);
     const composer = await cdp.evaluate(`(() => { const section = document.getElementById('announce-admin');
       const add = document.getElementById('announce-add-btn');
       return { section: section.getClientRects().length > 0, add: add.getClientRects().length > 0 }; })()`);
@@ -264,10 +272,10 @@ export async function runClassFilterChecks({ cdp, boot, check, click, sleep, pre
     r = await read(cdp);
     check('class no-subject all only', loaded && r.rows === 3 && r.rowIds.includes('audit-undated') && r.subjectOptions === 3,
       'rows ' + r.rows + ' ids ' + r.rowIds.join(',') + ' subject options ' + r.subjectOptions);
-    await setValue(cdp, sleep, 'class-subject-filter', 'PKLP', 'change');
+    await setValue(cdp, nextFrame, 'class-subject-filter', 'PKLP', 'change');
     r = await read(cdp);
     check('class no-subject filtered out', r.rows === 1 && r.rowIds[0] === 'fx003', 'rows ' + r.rows + ' ids ' + r.rowIds.join(','));
-    await setValue(cdp, sleep, 'class-subject-filter', 'PERDEV', 'change');
+    await setValue(cdp, nextFrame, 'class-subject-filter', 'PERDEV', 'change');
     r = await read(cdp);
     const beforeOffline = r.progress;
     await overrideBoard(cdp, { tasks: [fx('fx003'), undated], announcements: [] });

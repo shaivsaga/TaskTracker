@@ -30,7 +30,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Runs before the nginx install: it needs no nginx, and it is the half of the
       # validation that catches a duplicate of a directive the host's http context
       # already owns (see tests/nginx-conf.test.js).

@@ -31,7 +31,7 @@
 // imports the exported helpers and exercises the server/launch boundaries without one.
 //
 // Usage: node tests/e2e/audit.mjs [--root <dir>] [--fixture <file>] [--edge <exe>] [--port 8110]
-//                                [--require-browser]
+//                                [--require-browser] [--workers <n>]
 
 import http from 'node:http';
 import fs from 'node:fs';
@@ -235,6 +235,18 @@ function disposeProfile(proc, profile) {
   });
 }
 
+function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.unref();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
+    });
+  });
+}
+
 async function tryLaunch(command, debugPort) {
   let profile;
   try { profile = fs.mkdtempSync(path.join(os.tmpdir(), 'tt-audit-')); } catch (e) { return { status: 'failed', message: 'profile: ' + e.message }; }
@@ -252,7 +264,7 @@ async function tryLaunch(command, debugPort) {
   let exited = null;
   proc.once('error', (e) => { launchError = e; });
   proc.once('exit', (code, signal) => { exited = { code, signal }; });
-  for (let i = 0; i < 200; i++) {
+  for (let i = 0; i < 750; i++) {
     if (launchError || exited) break;
     try {
       const list = await (await fetch('http://127.0.0.1:' + debugPort + '/json/list')).json();
@@ -273,7 +285,7 @@ async function tryLaunch(command, debugPort) {
         };
       }
     } catch (e) { /* not up yet */ }
-    await sleep(150);
+    await sleep(40);
   }
   if (launchError && launchError.code === 'ENOENT') {
     await disposeProfile(proc, profile);
@@ -427,7 +439,7 @@ async function waitUntil(cdp, expr, timeoutMs = 3000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (await cdp.evaluate(expr)) return true;
-    await sleep(20);
+    await sleep(10);
   }
   return false;
 }
@@ -436,10 +448,26 @@ async function nextFrame(cdp) {
   await cdp.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
 }
 
-async function settle(cdp, ms = 30) {
-  await waitUntil(cdp, `document.readyState === 'complete' && !!document.querySelector('.task-row, .task-card')`, 4000);
+function settleExprFor(opts = {}) {
+  const hash = String(opts.hash || '');
+  const routeReady = hash === 'calendar'
+    ? `!!document.querySelector('#cal-grid .cal-day, #cal-schedule .sched-grid')`
+    : hash === 'done'
+      ? `!!document.querySelector('#done-list .done-row, #done-list .list-empty')`
+      : hash === 'past'
+        ? `!!document.querySelector('#past-list .done-row, #past-list .list-empty')`
+        : hash === 'my-tasks'
+          ? `!!document.querySelector('#task-list .task-row, #page-my-tasks .task-card, #task-list .task-list-add')`
+          : `!!document.querySelector('#class-task-list .task-row, #class-board .task-card, #class-task-list .list-empty')`;
+  return `document.readyState === 'complete' && /\\d+ of \\d+ done here/.test(document.getElementById('csum-done')?.textContent || '') && ${routeReady}`;
+}
+
+async function settle(cdp, opts = {}, ms = 0) {
+  const delay = typeof opts === 'number' ? opts : ms;
+  const optObj = typeof opts === 'number' ? {} : (opts || {});
+  await waitUntil(cdp, settleExprFor(optObj), 4000);
   await nextFrame(cdp);
-  if (ms > 0) await sleep(ms);
+  if (delay > 0) await sleep(delay);
 }
 
 async function boot(cdp, width, opts = {}) {
@@ -460,10 +488,15 @@ async function boot(cdp, width, opts = {}) {
   await cdp.evaluate('(() => { const p = ' + JSON.stringify(seed) + '; for (const k in p) localStorage.setItem(k, p[k]); return 1; })()');
   const prevNoHash = await cdp.evaluate(`location.pathname + location.search`);
   const nextNoHash = '/index.html' + (opts.admin ? '?admin=1' : '');
-  await cdp.navigate(url);
-  await waitUntil(cdp, `location.href === ${JSON.stringify(url)} && document.readyState === 'complete'`, 3000);
-  if (prevNoHash === nextNoHash) await cdp.evaluate('location.reload()');
-  await settle(cdp, 30);
+  await cdp.evaluate('window.__auditPrevDoc = 1');
+  if (prevNoHash === nextNoHash) {
+    await cdp.evaluate(`history.replaceState(null, '', ${JSON.stringify(url)})`);
+    await cdp.send('Page.reload', { ignoreCache: false });
+  } else {
+    await cdp.navigate(url);
+  }
+  await waitUntil(cdp, `!window.__auditPrevDoc && location.href === ${JSON.stringify(url)} && document.readyState === 'complete'`, 3000);
+  await settle(cdp, opts);
   let mode = null;
   for (let i = 0; i < 60; i++) {
     mode = await cdp.evaluate(READ_MODE);
@@ -610,6 +643,11 @@ async function main() {
       console.log('PASS  two-editor draft base across refresh, reload and rebase');
       return 0;
     }
+    const buckets = { b0_4: [], b5_7: [], b7b: [], b7c1: [], b7c2: [], b7d_8: [] };
+    const makeCheck = (arr) => (name, ok, detail) => arr.push({ name, ok, detail });
+
+    async function runBucket1(cdp) {
+      const check = makeCheck(buckets.b0_4);
     // 0. the harness itself: the browser clock is frozen (the injection lands on the next document,
     // so load one before reading it).
     await cdp.navigate('http://127.0.0.1:' + PORT + '/index.html');
@@ -707,7 +745,11 @@ async function main() {
       check('list ' + list.id, list.role === 'list' && list.rowsOk && list.titled && list.rows > 0,
         'role=' + list.role + ' rows=' + list.rows + ' listitem=' + list.rowsOk + ' title-button=' + list.titled);
     }
+    }
 
+    async function runBucket2(cdp) {
+      {
+        const check = makeCheck(buckets.b5_7);
     // 5. keyboard: Enter on the title control opens the dialog, Escape closes it
     const dialogOpen = `!document.getElementById('task-dialog-overlay').hidden`;
     for (const view of ['board', 'list']) {
@@ -990,13 +1032,13 @@ async function main() {
     const after = await cdp.evaluate(`document.querySelectorAll('#past-list .done-row').length`);
     check('delete immediate + undo', !!gone && after === before,
       'rows ' + before + ' -> ' + (deleted && deleted.rows) + ' -> undo ' + after + ' (toast "' + (deleted && deleted.message) + '")');
+      }
 
-    // 7b. class List/Board filters and their status transitions, through the same isolated boot
-    await runClassFilterChecks({ cdp, boot, check, click, sleep, pressKey, pressEnter, fixture, FIXTURE_INSTANT });
+      // 7b. class List/Board filters and their status transitions, through the same isolated boot
+      await runClassFilterChecks({ cdp, boot, check: makeCheck(buckets.b7b), click, sleep, nextFrame, waitUntil, pressKey, pressEnter, fixture, FIXTURE_INSTANT });
 
-    // 7c. real-browser UI and accessibility behaviors replacing source-regex tests
-    await runUiBehaviorChecks({ cdp, boot, check, click, pressKey, waitUntil, progress, draft });
-
+      {
+        const check = makeCheck(buckets.b7d_8);
     // 7d. lazy-loaded module budget: returning student on #class-tasks must not fetch admin, calendar, transfer, or tour modules on boot.
     {
       const LAZY_ADMIN = ['js/publish.js', 'js/quick-add.js', 'js/bin.js', 'js/subjects-editor.js', 'js/schedule-editor.js'];
@@ -1014,7 +1056,7 @@ async function main() {
       const afterCalFiles = await loadedJs();
       const calLoaded = afterCalFiles.includes('js/calendar.js') && afterCalFiles.includes('js/schedule.js');
 
-      await click(cdp, '#settings-btn');
+      await click(cdp, '#settings-open');
       await waitUntil(cdp, `!document.getElementById('settings-overlay').hidden`);
       await click(cdp, '#settings-transfer');
       await waitUntil(cdp, `!document.getElementById('transfer-overlay').hidden`);
@@ -1023,7 +1065,7 @@ async function main() {
       const afterTransferFiles = await loadedJs();
       const transferLoaded = afterTransferFiles.includes('js/transfer.js');
 
-      await click(cdp, '#settings-btn');
+      await click(cdp, '#settings-open');
       await waitUntil(cdp, `!document.getElementById('settings-overlay').hidden`);
       await click(cdp, '#settings-replay');
       await waitUntil(cdp, `!document.getElementById('tour-overlay').hidden`);
@@ -1048,8 +1090,39 @@ async function main() {
     }
     check('themes', bg.light.theme === 'light' && bg.dark.theme === 'dark' && bg.light.bg !== bg.dark.bg,
       'light ' + bg.light.bg + ' / dark ' + bg.dark.bg);
+      }
+    }
 
-    check('console clean', cdp.errors.length === 0, cdp.errors.slice(0, 3).join(' | '));
+    const workers = PHP_EXE ? 1 : Math.min(4, Math.max(1, Number(args.workers || os.availableParallelism?.() || 4)));
+    const extraBrowsers = [];
+    try {
+      if (workers > 1) {
+        const ports = await Promise.all(Array.from({ length: workers - 1 }, () => getFreePort()));
+        const launched = await Promise.all(ports.map((p) => tryLaunch(browser.command, p)));
+        for (const b of launched) {
+          if (b.status !== 'ok') throw new Error(b.message);
+          extraBrowsers.push(b);
+        }
+      }
+      const workerCdps = [cdp, ...extraBrowsers.map((b) => b.cdp)];
+      const tasks = [
+        runBucket1,
+        runBucket2,
+        (tab) => runUiBehaviorChecks({ cdp: tab, boot, check: makeCheck(buckets.b7c1), click, pressKey, waitUntil, progress, draft, part: 1 }),
+        (tab) => runUiBehaviorChecks({ cdp: tab, boot, check: makeCheck(buckets.b7c2), click, pressKey, waitUntil, progress, draft, part: 2 }),
+      ];
+      let nextTask = 0;
+      await Promise.all(workerCdps.map(async (tab) => {
+        while (nextTask < tasks.length) await tasks[nextTask++](tab);
+      }));
+      for (const arr of [buckets.b0_4, buckets.b5_7, buckets.b7b, buckets.b7c1, buckets.b7c2, buckets.b7d_8]) {
+        for (const r of arr) check(r.name, r.ok, r.detail);
+      }
+      const allErrors = workerCdps.flatMap((t) => t.errors);
+      check('console clean', allErrors.length === 0, allErrors.slice(0, 3).join(' | '));
+    } finally {
+      await Promise.all(extraBrowsers.map((b) => b.close().catch(() => {})));
+    }
   } finally {
     await browser.close();
     if (server) await new Promise((resolve) => server.close(resolve));

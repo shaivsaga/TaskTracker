@@ -84,10 +84,17 @@ test('a pull request can never reach the production deploy', () => {
   assert.match(deploy, /needs:\s*build/, 'deploy no longer depends on build');
 });
 
-test('post-deploy hardening verification only runs for pushes on main or manual dispatch', () => {
+test('post-deploy hardening verification runs only for pushes on main, weekly schedule, or manual dispatch', () => {
   const src = readWorkflow('post-deploy-hardening.yml');
+  assert.match(src, /\r?\n  schedule:\r?\n\s+-\s*cron:\s*['"][^'"]+['"]/, 'post-deploy-hardening.yml lacks a weekly schedule trigger');
   const job = jobBlock(src, 'verify-hardening');
   assert.ok(job, 'post-deploy-hardening.yml declares no verify-hardening job');
+  assert.match(job, /github\.event_name\s*==\s*['"]schedule['"]/, 'verify-hardening does not allow schedule runs');
+  assert.match(
+    job,
+    /github\.event\.workflow_run\.conclusion\s*==\s*['"]success['"]/,
+    'verify-hardening does not require workflow_run conclusion == success',
+  );
   assert.match(
     job,
     /github\.event\.workflow_run\.event\s*==\s*['"]push['"]/,
@@ -98,6 +105,57 @@ test('post-deploy hardening verification only runs for pushes on main or manual 
     /github\.event\.workflow_run\.head_branch\s*==\s*['"]main['"]/,
     'verify-hardening does not restrict workflow_run to main branch',
   );
+  assert.match(job, /\$\{\{\s*secrets\.LIVE_SITE_URL\s*\}\}/, 'verify-hardening must read LIVE_SITE_URL from secrets');
+  assert.match(job, /-z "\$LIVE_SITE_URL"/, 'verify-hardening must fail closed when LIVE_SITE_URL is unset');
+  assert.doesNotMatch(src, /dsct\.dev/i, 'post-deploy-hardening.yml must not hardcode the production domain');
+});
+
+test('formal-verification.yml caches tla2tools.jar keyed on run-tlc.sh pins and run-tlc.sh retries curl', () => {
+  const wf = readWorkflow('formal-verification.yml');
+  const job = jobBlock(wf, 'tlc-board-sync');
+  assert.ok(job, 'formal-verification.yml declares no tlc-board-sync job');
+  assert.match(job, /TLA_CACHE_DIR=\$\{RUNNER_TEMP\}\/tasktracker-tla" >> "\$GITHUB_ENV"/, 'tlc-board-sync must export TLA_CACHE_DIR via GITHUB_ENV');
+  assert.match(job, /path:\s*\$\{\{\s*runner\.temp\s*\}\}\/tasktracker-tla/, 'cache path must target runner.temp/tasktracker-tla');
+  assert.match(job, /uses:\s*actions\/cache@v6/, 'tlc-board-sync does not cache tla2tools.jar with actions/cache@v6');
+  assert.match(job, /steps\.tla-pin\.outputs\.version/, 'cache key must include pinned TLA_VERSION output');
+  assert.match(job, /steps\.tla-pin\.outputs\.sha256/, 'cache key must include pinned TLA_SHA256 output');
+
+  for (const file of fs.readdirSync(WORKFLOW_DIR).filter((f) => /\.ya?ml$/.test(f))) {
+    const src = readWorkflow(file);
+    const jobEnvMatches = [...src.matchAll(/\r?\n {4}env:\r?\n((?: {6}.*\r?\n)+)/g)];
+    for (const m of jobEnvMatches) {
+      assert.doesNotMatch(m[1], /\$\{\{\s*runner\./, `${file} job-level env must not reference runner.* context`);
+    }
+  }
+
+  const script = fs.readFileSync(path.join(ROOT, 'tests', 'formal', 'run-tlc.sh'), 'utf8');
+  assert.match(script, /--retry\s+\d+/, 'run-tlc.sh curl call lacks --retry');
+  assert.match(script, /--retry-all-errors/, 'run-tlc.sh curl call lacks --retry-all-errors');
+});
+
+test('workflows do not reference deprecated Node 20 action majors', () => {
+  const deprecatedRe = /\b(actions\/checkout@v[1-4]|actions\/setup-node@v[1-4]|actions\/cache@v[1-4]|actions\/upload-artifact@v[1-4]|actions\/download-artifact@v[1-4]|andstor\/file-existence-action@v[12]|azure\/login@v[12])\b/;
+  for (const file of fs.readdirSync(WORKFLOW_DIR).filter((f) => /\.ya?ml$/.test(f))) {
+    assert.doesNotMatch(readWorkflow(file), deprecatedRe, `${file} references a deprecated Node 20 action version`);
+  }
+});
+
+test('public documentation does not hardcode dsct.dev', () => {
+  const docs = fs.readdirSync(ROOT)
+    .filter((f) => f.endsWith('.md'))
+    .map((f) => path.join(ROOT, f));
+  const walkDocs = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walkDocs(full);
+      else if (entry.name.endsWith('.md')) docs.push(full);
+    }
+  };
+  walkDocs(path.join(ROOT, 'docs'));
+  for (const docPath of docs) {
+    const content = fs.readFileSync(docPath, 'utf8');
+    assert.doesNotMatch(content, /dsct\.dev/i, `${path.relative(ROOT, docPath)} still mentions dsct.dev`);
+  }
 });
 
 test('php-tests.yml declares explicit least-privilege permissions', () => {

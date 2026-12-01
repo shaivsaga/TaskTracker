@@ -1,6 +1,6 @@
 # TaskTracker Agent Guide
 
-TaskTracker (`https://dsct.dev`) is a zero-build, no-framework vanilla HTML/CSS/ES-module JS + PHP 8.1+ class task board with flat JSON persistence (`data/current.json`) and multi-section isolation.
+TaskTracker is a zero-build, no-framework vanilla HTML/CSS/ES-module JS + PHP 8.1+ class task board with flat JSON persistence (`data/current.json`) and multi-section isolation.
 
 ## 1. Authority Hierarchy & Evidence Rules
 

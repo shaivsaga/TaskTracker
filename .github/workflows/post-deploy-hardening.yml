@@ -2,13 +2,15 @@ name: Post-deploy hardening verification
 
 # The deploy workflow going green only proves Azure accepted the package. This asks
 # the live host the questions that prove the nginx rules are actually applied, and
-# fails loudly when they are not. It runs only after a successful deploy, and can be
-# dispatched by hand at any time.
+# fails loudly when they are not. It runs after a successful deploy, on a weekly
+# schedule, and can be dispatched by hand at any time.
 
 on:
   workflow_run:
     workflows: ["Build and deploy PHP app to Azure Web App - tasktracker"]
     types: [completed]
+  schedule:
+    - cron: '17 2 * * 0'
   workflow_dispatch:
 
 permissions:
@@ -16,18 +18,24 @@ permissions:
 
 jobs:
   verify-hardening:
-    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main')
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
     steps:
       # Verify the commit that was actually deployed. `workflow_run` defaults checkout to
       # the default branch, so without this the probes could be driven by a script that is
       # newer or older than the artifact under test. A manual dispatch has no workflow_run,
       # and falls back to the dispatched ref.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Ask the live host whether the hardening is applied
-        run: node deploy/verify-hardening.mjs https://dsct.dev
         env:
+          LIVE_SITE_URL: ${{ secrets.LIVE_SITE_URL }}
           VERIFY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          if [ -z "$LIVE_SITE_URL" ]; then
+            echo "::error::Repository secret LIVE_SITE_URL is not configured."
+            exit 1
+          fi
+          node deploy/verify-hardening.mjs "$LIVE_SITE_URL"

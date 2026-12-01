@@ -4,7 +4,7 @@
 
 ## Context
 
-Classmates ask for reminders and workload insights, while [ADR 0001](0001-no-accounts-local-status.md) prohibits student accounts and server-stored progress, [ADR 0003](0003-data-in-files.md) freezes `data/current.json` for existing readers, [ADR 0004](0004-plain-javascript.md) prohibits bundlers and external runtime dependencies, and [ADR 0008](0008-multi-section.md) requires section isolation across root Section A and `/s/<id>/<token>/` sections. Meanwhile, live `https://dsct.dev/data/current.json` measured `8,839` bytes raw (`3,373` bytes gzip level `6`) across `27` tasks (`10` subjects, max note `796` bytes, `0` base64 data URIs) on 2026-11-25, removing the `1.70 MB` payload pressure that originally motivated S1b (`data/bodies/<sha256>.json`).
+Classmates ask for reminders and workload insights, while [ADR 0001](0001-no-accounts-local-status.md) prohibits student accounts and server-stored progress, [ADR 0003](0003-data-in-files.md) freezes `data/current.json` for existing readers, [ADR 0004](0004-plain-javascript.md) prohibits bundlers and external runtime dependencies, and [ADR 0008](0008-multi-section.md) requires section isolation across root Section A and `/s/<id>/<token>/` sections. Meanwhile, live production `data/current.json` measured `8,839` bytes raw (`3,373` bytes gzip level `6`) across `27` tasks (`10` subjects, max note `796` bytes, `0` base64 data URIs) on 2026-11-25, removing the `1.70 MB` payload pressure that originally motivated S1b (`data/bodies/<sha256>.json`).
 
 ## Decisions
 
@@ -36,7 +36,7 @@ Classmates ask for reminders and workload insights, while [ADR 0001](0001-no-acc
 | **Measured results** | Live `current.json` size (`8,839 B` raw / `3,373 B` gzip-6, `27` tasks, `10` subjects, max note `796 B`); `S1b` `300 × 10 KB` with `2 KB` excerpt hitting `684.91 KB` (`701,348 B`); 8-case storage fault matrix against `js/util.js`, `js/recovery.js`, `js/transfer.js`, `js/settings.js`; `320x568` Variant A first-row top `288px` vs. `502px` bottom bar (`44px` min control, `0` horizontal overflow). |
 | **Projected implementation budgets** | V1 plain-JS bundle addition (`< 3 KB` unminified); `1`-year local activity log footprint (`17,444 B` raw / `3,382 B` gzip-6 at `150` tasks); `2`-year combined `progress` + `activity` (`50,145 B` = `0.956%` of `5 MB` quota). |
 | **Synthetic evidence (preliminary only)** | Held-out `40`-seed × `6`-archetype ablation (`heuristic`, `hybrid_raw`, `hybrid_burst_filter`, `hybrid_burst_downweight`, `hybrid_shadow_gated`). Does not prove effectiveness among real students. |
-| **Unverified assumptions** | Real classmate tapping habits on `dsct.dev`, whether `nClean >= 30` / `tStat >= 1.65` stops noise false-promotion, and future board growth rates. |
+| **Unverified assumptions** | Real classmate tapping habits in production, whether `nClean >= 30` / `tStat >= 1.65` stops noise false-promotion, and future board growth rates. |
 
 ## Consequences
 

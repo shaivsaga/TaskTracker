@@ -4,8 +4,6 @@ A shared task board for a school class. The class president posts what the secti
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 
-**Live site:** https://dsct.dev
-
 <table>
   <tr>
     <td><img src="docs/screenshots/board-dark.png" alt="Kanban board in dark mode" width="480"></td>
