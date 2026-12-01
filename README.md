@@ -1,241 +1,191 @@
-# TaskTracker
+<h1>
+  <img src="favicon.svg" width="48" height="48" alt="TaskTracker pixel emblem" align="center">
+  TaskTracker
+</h1>
 
-A shared task board for a school class. The class president posts what the section has to do, and each classmate keeps their own progress on it, privately, in their own browser.
+A shared task board for a school class. An officer posts what the section has to do, and each classmate keeps their own progress privately in their own browser.
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
+![Dependencies: Zero](https://img.shields.io/badge/dependencies-0-brightgreen)
 
 <table>
   <tr>
-    <td><img src="docs/screenshots/board-dark.png" alt="Kanban board in dark mode" width="480"></td>
-    <td><img src="docs/screenshots/list-light.png" alt="Task list in light mode" width="480"></td>
+    <td align="center">
+      <img src="docs/screenshots/board-dark.png" alt="Kanban board in dark mode" width="480"><br>
+      <sub><b>Kanban board (dark)</b> — local status columns per student</sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/list-light.png" alt="Urgency-sorted task list in light mode" width="480"><br>
+      <sub><b>Task list (light)</b> — urgency groups, pinned notes, and progress summary</sub>
+    </td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/calendar.png" alt="Month calendar view" width="480"></td>
-    <td><img src="docs/screenshots/phone.png" alt="Phone layout showing the task list and bottom tab bar" width="240"></td>
+    <td align="center">
+      <img src="docs/screenshots/calendar.png" alt="Month calendar view" width="480"><br>
+      <sub><b>Calendar (month)</b> — subject filter and deadline overview</sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/schedule.png" alt="Weekly class timetable view" width="480"><br>
+      <sub><b>Class schedule</b> — weekday timetable with live Now/Next strip</sub>
+    </td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/calendar-phone.png" alt="Phone month calendar with its task dots" width="240"></td>
-    <td></td>
+    <td align="center">
+      <img src="docs/screenshots/insights.png" alt="Local workload insights overlay in dark mode" width="480"><br>
+      <sub><b>Local insights</b> — deadline clusters and optional on-device history</sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/phone.png" alt="Phone task list with bottom navigation bar" width="195">
+      <img src="docs/screenshots/calendar-phone.png" alt="Phone month calendar with subject dots and day agenda" width="195"><br>
+      <sub><b>Mobile (375×800)</b> — fold-checked list and dot-encoded month agenda</sub>
+    </td>
   </tr>
 </table>
 
+---
+
 ## Why this exists
 
-I am the class president of my section. Deadlines, quizzes, summative tests, term exams, rubrics and submission links were scattered across group chats, and people kept asking the same questions. TaskTracker puts it all in one place: I publish a task once, and everyone can see what is due, when, and what they still need to do.
+I am the class president of my section. Deadlines, quizzes, summative tests, term exams, rubrics, and submission links were scattered across group chats, and people kept asking the same questions. TaskTracker puts it all in one place: I publish a task once, and everyone can see what is due, when, and what they still need to do.
 
-It is also a project for my computer science studies, so the design choices below matter as much as the features.
+It is also my software engineering project for computer science, so the architectural constraints, failure recovery, and automated verification matter as much as the features.
+
+## By the numbers
+
+Every measurement below was taken directly against the repository (`Node v26.13.1`, PHP `8.2.12`, headless Chromium CDP, and TLC `v1.7.4`).
+
+| Metric | Measured value | Source |
+| --- | --- | --- |
+| Runtime / dev npm dependencies | **0** packages (1 vendored MIT script: `qrcode.js`) | [`package.json`](package.json) |
+| Returning-student cold boot (excl. board JSON) | **26 files** — `544,333 B` raw / **`165,150 B` gzip-6** (`23` HTML/CSS/JS + `2` WOFF2 + `1` sprite sheet; `9` feature modules lazy-loaded) | Measured via CDP `Network.enable` on `#class-tasks` |
+| Total shipped client files (excl. favicons) | **36 files** — `698,811 B` raw / `207,366 B` gzip-6 | `index.html`, `styles.css`, root JS, `25` `js/*.js`, sprites, fonts |
+| Node unit & integration suite (`npm test`) | **226** tests (**225 pass**, **1** host-`bash` skip, **0 fail**) | `node --test tests/*.test.js` |
+| PHP validation & section suite | **240** assertions (**0 fail**) | `php tests/php/run.php` |
+| Structural invariant linter (`npm run lint`) | **10** static rules (**0 errors**) | [`tests/lint.mjs`](tests/lint.mjs) |
+| Real-browser CDP audit (`tests/e2e/audit.mjs`) | **151** layout/a11y/interaction assertions across 6 viewports (`320`–`1280px`) + **1** live PHP two-editor replay (`--draft-base`) + **10** harness tests | [`tests/e2e/audit.mjs`](tests/e2e/audit.mjs) |
+| Formal sync verification (TLC `v1.7.4`) | **5** safety invariants across **155,917** generated / **39,662** distinct states (depth **18**) + **3** negative bug controls + **2** PHP+JS trace replays | [`tests/formal/BoardSync.tla`](tests/formal/BoardSync.tla) |
+| Post-deploy read-only host probes | **15** root probes + **10** optional `--section-url` isolation checks | [`deploy/verify-hardening.mjs`](deploy/verify-hardening.mjs) |
 
 ## Features
 
 **For classmates**
-- A board of published tasks, as a Kanban board or a list, sorted by due date with overdue tasks first.
-- Set your own status on each task: Not started, In progress, or Done. Drag cards, or use the dropdown.
-- Completed tasks move to the Done page and can be reopened at any time; expired or closed tasks move to Past.
-- Filter by subject or search across tasks.
-- Month, week, and class schedule (timetable) views inside Calendar. On phones the month shows coloured dots with the selected day's tasks listed underneath, and the week is one row per day.
-- Local workload insights (deterministic due-pressure & schedule cues) with optional on-device activity history and shadow-mode Beta diagnostics.
-- Task notes with bold, italic, bullets, clickable links and images.
-- Open PDF, PPTX, DOCX, JPG and PNG files attached to a task.
-- Announcements pinned by the president.
-- Dark and light themes, a first-time tutorial, and quick-add shortcuts such as `tmr`, `3pm` and `ip`.
-- Transfer your progress to another device with a QR code or a link.
+- Shared board displayed as urgency-sorted List (`Overdue`, `Due today`, `Upcoming`, `Done`, `Past`) or Kanban Board (`To Do`, `In Progress`, `Done`).
+- Private per-device task statuses with drag-and-drop cards, status dropdowns, and keyboard navigation.
+- Subject filtering, full-text search (`/`), and a first-time 6-step spotlight tour.
+- Month, Week, and Class Timetable (`Schedule`) views inside Calendar with a live `NOW`/`NEXT` strip and mobile dot-and-agenda view.
+- Deterministic local workload insights (`#insights-overlay`) with 3 independent privacy controls (`showInsights`, opt-in `activityOptIn`, and one-click history clear) plus a diagnostic-only shadow-mode adaptive readout.
+- Sanitized rich-text task notes (`<b>`, `<i>`, `<ul>`, `<li>`, `<br>`, auto-linked URLs, inline images), pinned announcements, and attached PDF/PPTX/DOCX/JPG/PNG files.
+- Dark and light Study Hall themes, self-hosted typography (`Plus Jakarta Sans` + `Press Start 2P`), 16×16 dual sprite atlases, update notices for new/edited tasks, and cross-device progress transfer via QR code or 10-minute link.
 
-**For the president**
-- A private admin area to draft tasks and announcements, manage subjects, preview them as a student would see them, and publish.
-- Attach files to a task with a button, by pasting, or by dropping them in. Pasted images are compressed in the browser first.
-- A recycle bin to soft-delete and restore tasks, plus a version history of every publish so a mistake can be undone.
-- A diff of what changed since the last publish.
+**For officers (Admin `?admin`)**
+- Private draft workspace isolated from classmates until published, with live student preview, pre-publish diff summary, and revision-guarded publishing (`409` stale-base conflict detection).
+- Keyboard-accessible WAI-ARIA APG date-range picker and quick-add syntax (`tmr`, `3pm`, `ip`).
+- Subject catalogue manager with custom colors, saved presets, and weekday timetable editor.
+- Server-side recycle bin with permanent-delete tombstones, plus retained 20-snapshot publish history for one-click board restoration.
+- Client-side image compression on pasted/dropped images and validated server file uploads (up to 10 MB per file).
 
 ## How it works
 
-Progress is personal and stays on the device. Tasks are shared and come from the server.
+Progress is personal and stays on the device. Tasks, subjects, announcements, and the class schedule come from the server.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/architecture-dark.svg">
-  <img src="docs/architecture.svg" alt="Architecture diagram. The President's browser publishes through a password gate to PHP on Azure, which writes the shared Board and saved versions. Classmates read the Board directly and use a temporary transfer link. GitHub Actions deploys the code.">
+  <img src="docs/architecture.svg" alt="Architecture diagram: Officer browser publishes through HTTP Basic Auth login and session cookie to PHP on Azure, writing flat JSON under data/. Classmates read current.json directly and exchange temporary transfer links. GitHub Actions tests and deploys code.">
 </picture>
 
-- **Draft and Board.** The president edits a private Draft. Publishing replaces the public Board with it. Students only ever see the Board.
-- **Status stays local.** Each classmate's progress is saved in their own browser and is never sent to the server, so the president cannot see who has done what.
-- **Transfer** moves progress between devices. Each task keeps the time its status last changed, and when two devices disagree, the most recent change wins.
-- **Sections.** Additional class sections can be provisioned on unlisted `/s/<id>/<token>/` links, each with its own Board, Draft, Subjects, Uploads, History, Recycle Bin, and admin credentials while sharing one codebase.
+- **Draft and Board ([ADR 0002](docs/adr/0002-draft-and-board.md)):** The officer edits a local Draft. Publishing acquires `data/.publish.lock`, validates everything server-side, increments `revision`, saves a snapshot, and atomically swaps `data/current.json`.
+- **Status stays local ([ADR 0001](docs/adr/0001-no-accounts-local-status.md)):** No accounts, logins, or tracking cookies exist for classmates. Progress is saved in browser `localStorage`; deleting a task permanently propagates a tombstone marker so local progress never resurrects stale items (`BoardSync.tla`).
+- **Transfer:** Generates a temporary 128-bit token on `transfer.php` (10-minute expiry, per-IP rate limited) to merge statuses across devices by most recent `movedAt` timestamp.
+- **Multi-section isolation ([ADR 0008](docs/adr/0008-multi-section.md)):** One codebase serves the default root board (Section A) and additional provisioned sections under unlisted `/s/<id>/<32-hex-token>/` paths, isolated by nginx `fastcgi_param TT_SECTION` and per-section `data/sections/<id>/` + `htpasswd`.
 
-## Tech stack
+## Tech stack & architecture decisions
 
-| Area | Choice |
-| --- | --- |
-| Front end | Plain HTML, CSS and JavaScript. No framework, no build step. |
-| Back end | PHP 8.1 or newer, with flat JSON files for storage. No database. |
-| Hosting | Azure App Service (Linux, PHP 8.5, nginx) |
-| Deploys | GitHub Actions |
-| Fonts | Plus Jakarta Sans and Press Start 2P, self-hosted |
+| Area | Choice | Reference |
+| --- | --- | --- |
+| Front end | Vanilla HTML, CSS, ES modules (`25` `js/*.js`), zero build step | [ADR 0004](docs/adr/0004-plain-javascript.md), [ADR 0006](docs/adr/0006-app-js-module-split.md) |
+| Back end | PHP 8.1+ with locked atomic flat-file JSON persistence | [ADR 0003](docs/adr/0003-data-in-files.md) |
+| Hosting | Azure App Service (Linux, nginx + PHP-FPM) | [`deploy/nginx-default.conf`](deploy/nginx-default.conf) |
+| Visual system | Self-hosted fonts + theme-matched 16×16 SVG sprite atlases | [`DESIGN.md`](DESIGN.md) |
+| Domain terminology | Standardized across docs and code | [`GLOSSARY.md`](GLOSSARY.md) |
 
-## Data and privacy
+All nine Architecture Decision Records live in [`docs/adr/`](docs/adr/README.md).
 
-- There are no accounts and no sign-up. Classmates' progress, theme and view choices live in the browser's local storage.
-- Clearing a browser's site data removes that progress. Use Transfer to move it or keep a copy.
-- Transfer creates a temporary file on the server that expires after 10 minutes and can be cancelled early. It contains task ids, statuses and timestamps only.
-- The server never receives classmates' statuses unless they choose to transfer them.
-- Attached files can be opened by anyone who has the exact link, even before the task is published. The names are random and cannot be guessed.
+## Security, privacy & operations
 
-## Security notes
+- **Authentication:** HTTP Basic Auth is enforced by nginx on `api/login.php` only; PHP sets an `HttpOnly`, `SameSite=Lax` cookie storing only a server-side token hash (60-day idle expiry). All other `api/*.php` endpoints require that session and return `401` cleanly.
+- **Fail-closed startup:** [`deploy/startup.sh`](deploy/startup.sh) validates `deploy/nginx-default.conf` with `nginx -t`, reloads nginx, and probes loopback `403` routes before writing `/home/LogFiles/startup-nginx-applied.txt`. If post-reload probes fail, nginx stops rather than reverting to an unprotected default config.
+- **Continuous verification:** [`deploy/verify-hardening.mjs`](deploy/verify-hardening.mjs) runs against `secrets.LIVE_SITE_URL` after every deploy, manually via `workflow_dispatch`, and weekly via cron (`post-deploy-hardening.yml`).
+- **Backups & solo maintenance:** Lock-safe backup/restore procedures (`deploy/backup.sh`), rollback steps, section token rotation (`deploy/section.sh`), and weekly probe triage are documented in [`MAINTENANCE.md`](MAINTENANCE.md), [`docs/backup-restore.md`](docs/backup-restore.md), and [`POST_DEPLOY_VERIFICATION.md`](POST_DEPLOY_VERIFICATION.md).
 
-- Admin sign-in uses HTTP Basic Authentication on one endpoint only, `api/login.php`, enforced by nginx. A successful sign-in sets an HttpOnly, SameSite=Lax session cookie. The server stores only a hash of the session token, and sessions expire after 60 days of inactivity. Every other admin endpoint checks that cookie and answers 401 without a browser password prompt. `api/logout.php` revokes the session. Signing out ends that session only: other devices stay signed in until each one signs out or its session expires.
-- Publishing is validated on the server: field types and lengths, date and time formats, a maximum board size, and a rule that refuses to publish an empty board unless the president explicitly confirms clearing it.
-- Writes are serialized with a lock and replaced atomically, so a failed publish never leaves a half-written board.
-- Notes and announcements are sanitized to a small whitelist of tags before they are shown.
-- Uploads are admin only, limited to pdf, pptx, docx, jpg and png, checked by file content and not just the name, size limited, and stored under random names. Word and PowerPoint files always download.
-- Transfer endpoints rebuild every payload from a strict whitelist and are rate limited per IP address. A link is a random 128-bit code that works for anyone who holds it, expires after 10 minutes and can be cancelled early.
-- Secret files, the `data/` folder and the `deploy/` folder are never served to the public. Only `data/current.json` (and each provisioned section's `current.json` behind its unlisted `/s/<id>/<token>/` link) is.
-- Multi-section isolation is enforced by nginx (`TT_SECTION` via `fastcgi_param` and per-section `htpasswd` + rate-limit zones); bare `/s/` paths return 404, and clients cannot switch sections via query parameters or headers.
+## Chronological roadmap & deliberate deferrals
+
+Key shipped milestones from git history (`2026-10-10` → `2026-12-01`):
+
+- **2026-10-10 – 2026-10-19 (Foundation & Deploy):** Single-file MVP (`b86f13c`), spotlight tour & rich notes, QR/link transfer, Azure App Service deploy workflow, `?v=` cache stamping, and PWA home-screen icons.
+- **2026-10-22 – 2026-10-31 (Hardening & Test Harness):** Persistent admin sessions (#1–#2), file uploads (#3), nginx CI gate (#5), `logic.js` + PHP tests (#8, #11), update notice popup (#15), and post-incident nginx fail-closed startup + live host probes (#27–#29).
+- **2026-11-07 – 2026-11-14 (UI Overhaul & Browser Audit):** ETag/`304` fetch (#39), `js/*.js` module split (#40), Pixel Study Hall reskin & real-browser CDP audit (#41–#42), server recycle bin & subject catalogue (#50), keyboard dialog accessibility (#51, #56–#57), and date-range picker (#60).
+- **2026-11-21 – 2026-11-26 (Isolation, Formal Proof & Insights V1):** Lock-safe backups & container nginx CI (#70), multi-section `/s/<id>/<token>/` support (#76–#78), 10-rule invariant linter (#80), TLC TLA+ model + PHP/JS replay (#85), and Local Workload Insights V1 (#101, #104–#105).
+- **2026-11-28 – 2026-12-01 (Timetable, Performance & v1.0.0 Polish):** WAI-ARIA date grid (#106), weekly Class Schedule view & admin editor (#107), opt-in shadow evaluator (#108), lazy module loading (#112), chromatic sprite atlases (#113–#114), rendering pass (#118), parallel CDP audit & CI speedups, weekly prober schedule, deterministic screenshot generator, and solo playbook.
+
+**Intentionally deferred behind measured triggers ([ADR 0009](docs/adr/0009-local-insights-and-s1b-deferral.md)):**
+- **S1b external note-body split (`data/bodies/<sha256>.json`):** Deferred because live `current.json` remains small (`8,839 B` raw / `3,373 B` gzip-6 measured 2026-11-25 across `27` tasks); S1b architecture triggers are set at `>= 150 KB` raw, `>= 40 KB` gzip-6, `>= 350 KB` draft, or `> 8 KB` single note body.
+- **PR 4 adaptive risk prediction UI:** Candidate Empirical Bayes + logistic regression remains shadow-diagnostic only; in synthetic 40-seed ablations, early shadow gating false-promoted on noisy loggers (`97.5%` under uncalibrated thresholds), so deterministic rules stay the only student-facing predictor until tighter calibration triggers are proven.
 
 ## Getting started locally
 
-You need PHP 8.1 or newer, for example through XAMPP.
+Requires PHP 8.1+ (for example XAMPP) and Node 22+ to run tests and headless browser checks.
 
-1. Clone the repository into your web root (for XAMPP, `htdocs`).
-2. Start Apache and open `http://localhost/TaskTracker/`.
-3. Make sure the `data/` folder can be written by PHP. It is created on first use.
-4. To try the admin area, add `?admin` to the address. Signing in goes through `api/login.php`, which needs `REMOTE_USER` to be set by the web server. Locally, protect that one file with an `.htaccess` and `.htpasswd` of your own. They are not in this repository.
+1. Clone the repository into your web root (for XAMPP, `htdocs/`).
+2. Start Apache / PHP and open `http://localhost/TaskTracker/`. `data/` is created on first use.
+3. Add `?admin` to test officer mode. Protect `api/login.php` locally with `.htaccess` / `.htpasswd` (`REMOTE_USER` is expected from the web server); never commit credentials or `.env`.
+4. With XAMPP, map uploads via `Alias /TaskTracker/uploads "C:/xampp/htdocs/TaskTracker/data/uploads"`.
 
-`api/config.php` holds server tuning only: how many board snapshots a publish keeps, and the upload size limits. It is tracked so the values production runs with can be reviewed, and it must stay free of secrets, which belong in `.env`. If the file is missing, the defaults in `api/_board.php` and `api/upload.php` apply (20 snapshots, 10 MB per file, 2048 MB in total). An older install may still have `data/config.php`; it is no longer read.
+Optional tuning lives in `api/config.php` (default fallback if absent: `20` retained snapshots, `10 MB` per file, `2048 MB` total storage quota).
 
-## Deployment
+## Verification suite
 
-The production site runs on Azure App Service with GitHub Actions.
+```bash
+npm run lint                                        # 10 structural/UI invariant rules
+npm test                                            # Node unit & integration suite (226 tests)
+php tests/php/run.php                               # PHP validator, upload, section & sync tests (240 assertions)
+npm run audit -- --require-browser                  # Real-browser CDP layout, a11y & flow checks (151 checks)
+node tests/e2e/audit.mjs --draft-base --require-browser # Live PHP two-editor 409 conflict & publish replay (pass --php <path> if php is off PATH)
+npm run verify:formal                               # TLA+ TLC model check (requires Java 21+ or Docker)
+node tests/e2e/screenshots.mjs --require-browser    # Regenerate docs/screenshots/*.png from synthetic fixture
+```
 
-- Pushing to `main` deploys the code. `data/` is created on the server and is not in git.
-- Azure's PHP images use nginx, which ignores `.htaccess`. The equivalent rules, including the password on `api/login.php`, the exact list of public API routes, and blocking of hidden files and `data/`, are in [`deploy/nginx-default.conf`](deploy/nginx-default.conf).
-- [`deploy/startup.sh`](deploy/startup.sh) copies that config into place at startup, so the rules are re-applied after every restart. The Startup Command must run it; the value on the live app is `/home/site/wwwroot/deploy/startup.sh; php-fpm;`. See [What `startup.sh` does](#what-startupsh-does) for the checks it runs and what it does when one fails.
-- After a deploy, [`deploy/verify-hardening.mjs`](deploy/verify-hardening.mjs) asks the live site whether the rules are actually being applied (and supports `--section-url` for provisioned sections), because `nginx -t` only proves they parse. [`POST_DEPLOY_VERIFICATION.md`](POST_DEPLOY_VERIFICATION.md) explains the probes and how to read a failure.
-- [`deploy/check-nginx.sh`](deploy/check-nginx.sh) runs `nginx -t` on the config without root. A GitHub Actions workflow runs it on pull requests, and the deploy job runs it before uploading, so an invalid config never ships. Regexes containing `{32}` must be quoted in nginx, or it reads the brace as a block.
-- [`deploy/section.sh`](deploy/section.sh) provisions (`provision <id>`) and rotates (`rotate <id>`) additional sections using host-only nginx includes under `/home/site/secure/` so tokens and `htpasswd` files stay out of git.
-- [`deploy/backup.sh`](deploy/backup.sh) creates repeatable backups of `data/` and `data/sections/` (see [`docs/backup-restore.md`](docs/backup-restore.md)).
-- The deploy stamps `styles.css`, `app.js`, `logic.js`, `qr-draw.js` and `attachments.js` in `index.html` with the commit, so a reload after an update always gets the new files. Stamped files are cached for a year; the page itself, `qrcode.js`, and `js/*.js` are revalidated.
-- [`deploy/php-uploads.ini`](deploy/php-uploads.ini) raises PHP's upload limits at startup. `deploy/startup.sh` installs it, so the app needs a restart after this change.
-- With XAMPP, serve uploads by adding `Alias /TaskTracker/uploads "C:/xampp/htdocs/TaskTracker/data/uploads"` to Apache.
-- The admin password file is created once on the server, outside the web folder, and is never committed.
-- HTTPS Only is turned on.
-
-### What `startup.sh` does
-
-In order: clear the previous boot's success marker, back up the config that is in place, copy the
-repo's config over it, run `nginx -t`, install the PHP upload limits, reload nginx, then probe the
-host to check the rules are actually live.
-
-**Validation.** `nginx -t` is run twice: once on the installed file, and again inside the reload
-step. It proves the file parses. It does not prove the rules are applied, so after the reload the
-script asks the host directly — `/Data/current.json`, `/package.json` and `/Tests/php/run.php` must
-all answer `403`, which `deny all` returns whether or not the file exists. A `401` is expected on
-`/api/login.php`, but that depends on the password file existing on the host rather than on the
-config, so a miss there is a warning, not a failure.
-
-**Backup and restoration.** The previous config is copied to `default.bak` before anything is
-overwritten, and kept until every check has passed. A backup that cannot be written stops the
-startup before the install, because without it there is nothing to roll back to. Any rejection
-*before* the reload — a failed copy, a config `nginx -t` refuses, a reload both methods fail —
-restores `default.bak`, so disk and nginx agree again.
-
-**The reload fallback.** `service nginx reload` needs a service manager App Service containers do
-not always have, so the script signals the running master with `nginx -s reload` first and keeps
-the service call as the fallback.
-
-**When it fails after the reload.** A reload that succeeds and a probe that then fails has no safe
-rollback: nginx is already serving the new config, so restoring the file would leave disk and
-memory disagreeing, and `default.bak` may be Azure's own default, which has no password on
-`api/login.php` and nothing protecting `data/`. So the script stops nginx instead, leaves both
-files on disk for inspection, and exits 1. Exiting non-zero is not enough on its own: the Startup
-Command is `/home/site/wwwroot/deploy/startup.sh; php-fpm;`, and the `;` starts php-fpm whatever
-the script returns.
-
-**When a check is skipped.** If `curl` is missing, or nginx is not answering on
-`127.0.0.1:8080` after five tries, the self-check is skipped and the startup carries on — a
-transient host problem must not take the site down. Neither skip writes a success marker, and the
-backup is kept as the operator's rollback copy.
-
-**The two markers.** Both live in `/home/LogFiles/`:
-
-| File | Means |
-| --- | --- |
-| `startup-nginx-error.txt` | this boot refused the config; the single line is the reason |
-| `startup-nginx-applied.txt` | this boot applied the config and passed the self-check; the second line is the SHA-256 of the installed file |
-
-The applied marker is deleted at the start of every boot, before any path can skip or fail, so it
-can only describe the boot that is running. Its absence is meaningful: it means this boot verified
-nothing, even if it also did not fail.
+Negative TLC bug controls and real PHP+JS trace replays run automatically in [`.github/workflows/formal-verification.yml`](.github/workflows/formal-verification.yml); see `tests/formal/run-tlc.sh` to invoke a specific bug configuration locally.
 
 ## Project structure
 
 ```
-index.html        Markup for every page and dialog, plus the icon sprite
-styles.css        Design tokens, layout and both themes
-app.js            Application behavior: pages, dialogs, rendering, publishing
-js/               Feature modules: announcements, bin, calendar, dom, insights,
-                  insights-store, insights-ui, motion, nav, note-images, publish,
-                  quick-add, recovery, schedule, schedule-editor, settings, state,
-                  store, subjects, subjects-editor, tasks, tour, transfer,
-                  update-notice, util
-logic.js          Pure logic (dates, Task model, sorting, progress merge, sanitizers)
-attachments.js    File picker, image compression and upload
-qr-draw.js        Draws the transfer QR code
-qrcode.js         QR code generator library
-transfer.php      Temporary transfer links
-api/login.php     Admin sign-in (the only Basic Auth endpoint), starts a session
-api/logout.php    Ends the session
-api/_session.php  Session helpers shared by the admin endpoints
-api/_board.php    Shared board read/write, lock, and section path helpers
-api/_validate.php Server-side board and field validation
-api/config.php    Server tuning (snapshot retention and upload limits)
-api/migrate-subjects.php  One-time subject migration helper (admin session)
-api/publish.php   Publish the Board (admin session)
-api/upload.php    Receive an uploaded file (admin session)
-api/versions.php  Version history (admin session)
-deploy/           nginx rules, startup script, config check, PHP upload limits,
-                  backup/section provisioning scripts, and hardening verifier
-docs/             Architecture diagram, screenshots, backup/restore guide,
-                  multi-section plan, and decision records (ADRs)
-GLOSSARY.md       Domain terminology (Section, Section ID, Section Link, Owner, Officer)
-DESIGN.md         UI design tokens, layout, and typography notes
-data/             Created at runtime, not in git: board, versions, sessions, uploads, sections
+index.html          Markup for every page/dialog + inline vector icon sprite
+styles.css          Study Hall design tokens, layout, light/dark themes
+app.js              Application wiring: routing, dialogs, board fetch, publishing
+logic.js            Pure shared logic (dates, Task model, sorting, merge, schedule validation)
+attachments.js      Client file picker, browser image compression, upload calls
+qr-draw.js          Canvas transfer QR renderer
+qrcode.js           Vendored MIT QR matrix generator
+js/                 25 modular ES feature files (tasks, calendar, schedule, insights, recovery, bin, ...)
+api/                PHP 8.1+ endpoints + validation, session cookies, locks, section isolation
+transfer.php        Rate-limited 10-minute device transfer endpoint
+deploy/             nginx hardening rules, fail-closed startup, backups, section provisioning, host probes
+tests/              Node suite, PHP suite, lint rules, TLA+ formal spec, CDP audit & screenshot harness
+docs/               Architecture SVGs, 7 deterministic screenshots, plans, runbooks, 9 ADRs
+MAINTENANCE.md      Solo-maintainer backups, rollback, weekly probe triage, and token rotation
 ```
-
-## Testing
-
-I test the interface by hand with a checklist: both themes, a 320 px wide screen, touch targets on phones, keyboard-only use, and admin and student sessions.
-
-`npm test` runs the automated Node test suite (`tests/*.test.js`): core logic (merging, sorting, due dates, sanitizers), board store, quick-add, subjects, recovery, update notices, multi-section scoping, backup and section scripts, nginx config rules, CI workflows, UI/accessibility contracts, and the startup script. The startup tests run the real script against stubbed `nginx`, `curl` and `cp`, in a sandbox under the system temp directory, and assert what is on disk, what nginx has loaded, whether nginx is still running, the marker state and the exit status — not just the log text.
-
-The PHP suite runs with `php tests/php/run.php` (with XAMPP, `C:\xampp\php\php.exe tests/php/run.php`). The jsdom golden check is `node tests/e2e/check.mjs --harness <harness>` and needs the external harness directory. The design lint is `node tests/e2e/design-lint.mjs --root . --mock <mockup>` and needs an external mockup directory. The browser audit is `node tests/e2e/audit.mjs`, which drives a real browser; CI runs it with `--require-browser`, so a missing browser there is a failure rather than a silent skip.
 
 ## Known limitations
 
-- Uploaded files are never deleted automatically, because older saved versions may still point to them. Deleting them is left to the admin, on purpose.
-- Progress lives in the browser, so it does not follow a person to a new device without Transfer.
-- An already-open tab keeps running the old files until it is reloaded. A normal reload fetches the latest ones.
-
-## Roadmap
-
-- [x] Phone calendar readability
-- [x] Add to home screen on iPhone
-- [x] Update notice: a popup listing tasks that are new or changed since your last visit
-- [x] Manage subjects from the admin area
-- [x] File uploads for PDFs and images on tasks
-- [x] Automated tests for the core logic
-- [x] Class timetable / schedule view inside Calendar — see [`docs/timetable-plan.md`](docs/timetable-plan.md)
-- [x] A written, repeatable backup of the board and uploads ([docs/backup-restore.md](docs/backup-restore.md), [deploy/backup.sh](deploy/backup.sh))
-- [ ] Optimizing board: move big note bodies out of the board file (deferred behind reassessment triggers — see [`docs/adr/0009-local-insights-and-s1b-deferral.md`](docs/adr/0009-local-insights-and-s1b-deferral.md))
-- [x] Second section support — see [`docs/multi-section-plan.md`](docs/multi-section-plan.md) and [`docs/adr/0008-multi-section.md`](docs/adr/0008-multi-section.md)
-- [x] In-app reminders and local workload insights (V1 deterministic baseline, opt-in local history, and shadow-mode adaptive evaluator) — see [`docs/insights-plan.md`](docs/insights-plan.md) and [`docs/adr/0009-local-insights-and-s1b-deferral.md`](docs/adr/0009-local-insights-and-s1b-deferral.md)
-
-## Decision notes
-
-Why things are built this way is in [`docs/adr/`](docs/adr/README.md).
+- Uploaded attachment files stay on disk across board updates so retained publish snapshots can still resolve them; manual cleanup is required if an attachment is permanently retired.
+- Student progress is stored in browser `localStorage`; clearing site data erases local progress unless transferred beforehand.
+- Tabs kept open across deploys keep running loaded modules until reloaded; HTML documents revalidate on navigation while `?v=` assets cache long-term.
 
 ## Credits and license
 
 Released under the [MIT License](LICENSE).
 
-- Fonts: [Plus Jakarta Sans](https://github.com/tokotype/PlusJakartaSans) (SIL Open Font License, license file in `assets/fonts/`) and Press Start 2P, both self-hosted.
-- QR generation: `qrcode.js`, which bundles [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) by Kazuhiko Arase, MIT License.
+- Fonts: [Plus Jakarta Sans](https://github.com/tokotype/PlusJakartaSans) (`assets/fonts/plus-jakarta-sans-OFL.txt`, SIL Open Font License) and Press Start 2P, both self-hosted.
+- QR generation: `qrcode.js` bundling [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) by Kazuhiko Arase (MIT License).
 
 Built by [@shaivsaga](https://github.com/shaivsaga).
