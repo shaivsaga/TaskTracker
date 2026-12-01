@@ -1,6 +1,6 @@
 # Class Timetable / Schedule Plan
 
-**Status.** Approved design (2026-11-23). Plan only — not yet implemented.
+**Status.** Shipped (PR #107, 2026-11-29). Class schedule view integrated in Calendar alongside the Admin schedule editor.
 
 ## Why
 

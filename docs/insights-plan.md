@@ -1,6 +1,6 @@
 # Local Insights & Reminders Plan (V1) and S1b Deferral
 
-**Status.** Approved architecture plan (2026-11-26) implementing [ADR 0009](adr/0009-local-insights-and-s1b-deferral.md). Plan only — PR 1 documents the design; PRs 2–3 implement V1 incrementally; PR 4 requires separate approval.
+**Status.** V1 shipped (PRs #101, #104, #105; shadow-mode adaptive evaluator in PR #108; row cluster cues removed in PR #115; metadata/filter simplification in PR #118) implementing [ADR 0009](adr/0009-local-insights-and-s1b-deferral.md). PR 4 adaptive UI promotion and S1b body externalization remain deferred.
 
 ## Scope Boundaries
 
