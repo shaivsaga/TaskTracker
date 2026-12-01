@@ -10,8 +10,6 @@ permissions:
 jobs:
   tlc-board-sync:
     runs-on: ubuntu-latest
-    env:
-      TLA_CACHE_DIR: ${{ runner.temp }}/tasktracker-tla
     steps:
       - uses: actions/checkout@v7
       - name: Read pinned tla2tools release
@@ -25,10 +23,11 @@ jobs:
           fi
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "sha256=${sha256}" >> "$GITHUB_OUTPUT"
+          echo "TLA_CACHE_DIR=${RUNNER_TEMP}/tasktracker-tla" >> "$GITHUB_ENV"
       - name: Cache tla2tools.jar
         uses: actions/cache@v6
         with:
-          path: ${{ env.TLA_CACHE_DIR }}
+          path: ${{ runner.temp }}/tasktracker-tla
           key: tla2tools-${{ runner.os }}-${{ steps.tla-pin.outputs.version }}-${{ steps.tla-pin.outputs.sha256 }}
       - name: Check BoardSync TLA+ invariants
         run: bash tests/formal/run-tlc.sh BoardSync.cfg

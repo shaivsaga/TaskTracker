@@ -114,10 +114,19 @@ test('formal-verification.yml caches tla2tools.jar keyed on run-tlc.sh pins and 
   const wf = readWorkflow('formal-verification.yml');
   const job = jobBlock(wf, 'tlc-board-sync');
   assert.ok(job, 'formal-verification.yml declares no tlc-board-sync job');
-  assert.match(job, /TLA_CACHE_DIR:/, 'tlc-board-sync does not configure TLA_CACHE_DIR');
+  assert.match(job, /TLA_CACHE_DIR=\$\{RUNNER_TEMP\}\/tasktracker-tla" >> "\$GITHUB_ENV"/, 'tlc-board-sync must export TLA_CACHE_DIR via GITHUB_ENV');
+  assert.match(job, /path:\s*\$\{\{\s*runner\.temp\s*\}\}\/tasktracker-tla/, 'cache path must target runner.temp/tasktracker-tla');
   assert.match(job, /uses:\s*actions\/cache@v6/, 'tlc-board-sync does not cache tla2tools.jar with actions/cache@v6');
   assert.match(job, /steps\.tla-pin\.outputs\.version/, 'cache key must include pinned TLA_VERSION output');
   assert.match(job, /steps\.tla-pin\.outputs\.sha256/, 'cache key must include pinned TLA_SHA256 output');
+
+  for (const file of fs.readdirSync(WORKFLOW_DIR).filter((f) => /\.ya?ml$/.test(f))) {
+    const src = readWorkflow(file);
+    const jobEnvMatches = [...src.matchAll(/\r?\n {4}env:\r?\n((?: {6}.*\r?\n)+)/g)];
+    for (const m of jobEnvMatches) {
+      assert.doesNotMatch(m[1], /\$\{\{\s*runner\./, `${file} job-level env must not reference runner.* context`);
+    }
+  }
 
   const script = fs.readFileSync(path.join(ROOT, 'tests', 'formal', 'run-tlc.sh'), 'utf8');
   assert.match(script, /--retry\s+\d+/, 'run-tlc.sh curl call lacks --retry');
