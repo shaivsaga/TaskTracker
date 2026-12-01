@@ -12,10 +12,10 @@
 
 ## Evidence Classification
 
-- **Measured results:** Live `https://dsct.dev/data/current.json` (`8,839` bytes raw, `3,373` bytes gzip-6, `27` tasks, `10` subjects, max note `796` bytes, `0` base64 URIs); `300 × 10 KB` S1b payload with `2,048 B` excerpts reaching `684.91 KB` (`701,348` bytes > `700,000` byte transfer cap); `8/8` storage fault-probe assertions against real `js/util.js`, `js/recovery.js`, `js/transfer.js`, and `js/settings.js`; `320x568` prototype Variant A first task row at `288–367px` above `502px` bottom bar (`44px` minimum tap targets, zero horizontal overflow).
+- **Measured results:** Live production `data/current.json` (`8,839` bytes raw, `3,373` bytes gzip-6, `27` tasks, `10` subjects, max note `796` bytes, `0` base64 URIs); `300 × 10 KB` S1b payload with `2,048 B` excerpts reaching `684.91 KB` (`701,348` bytes > `700,000` byte transfer cap); `8/8` storage fault-probe assertions against real `js/util.js`, `js/recovery.js`, `js/transfer.js`, and `js/settings.js`; `320x568` prototype Variant A first task row at `288–367px` above `502px` bottom bar (`44px` minimum tap targets, zero horizontal overflow).
 - **Projected implementation budgets:** V1 plain-JS footprint `< 3 KB` source; `1`-year activity store (`150` tasks) `17,444` bytes raw (`3,382` bytes gzip-6); `2`-year combined `progress` + `activity` (`300` tasks) `50,145` bytes (`0.956%` of `5 MB` `localStorage` quota).
 - **Synthetic evidence (preliminary only):** `40`-seed × `6`-archetype held-out simulation (`120` tasks/seed, `0` leakage violations) establishing that catch-up burst filtering + `0.35` down-weighting repairs `weekly_batch_cleaner` (`0.3495` → `0.1329` Brier), while deterministic `heuristic` (`0.2389`) still outperforms all learned variants on `sparse_noisy_logger` (`0.2479`/`0.2487`) and shadow gating at `nClean >= 15, t >= 0.5` falsely promotes on `97.5%` of `sparse_noisy_logger` runs. Not proof of real-student efficacy.
-- **Unverified assumptions:** Actual student tapping frequency on `dsct.dev`, whether stricter candidate gates (`nClean >= 30`, `missingInProgressOverdueRate <= 0.25`, `tStat >= 1.65`) eliminate false promotions in practice, and future term task growth.
+- **Unverified assumptions:** Actual student tapping frequency in production, whether stricter candidate gates (`nClean >= 30`, `missingInProgressOverdueRate <= 0.25`, `tStat >= 1.65`) eliminate false promotions in practice, and future term task growth.
 
 ## Dependency-Ordered Slice Plan & Stacked PR Structure
 

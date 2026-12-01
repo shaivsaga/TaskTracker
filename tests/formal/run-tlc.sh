@@ -15,12 +15,21 @@ CFG="${1:-BoardSync.cfg}"
 
 mkdir -p "$CACHE_DIR"
 if [ ! -f "$JAR_PATH" ]; then
-  curl -fsSL -o "$JAR_PATH.tmp" "https://github.com/tlaplus/tlaplus/releases/download/${TLA_VERSION}/tla2tools.jar"
+  rm -f "$JAR_PATH.tmp"
+  curl -fsSL \
+    --retry 5 \
+    --retry-delay 2 \
+    --retry-all-errors \
+    --connect-timeout 15 \
+    --max-time 120 \
+    -o "$JAR_PATH.tmp" \
+    "https://github.com/tlaplus/tlaplus/releases/download/${TLA_VERSION}/tla2tools.jar"
   mv "$JAR_PATH.tmp" "$JAR_PATH"
 fi
 
 ACTUAL_SHA="$(sha256sum "$JAR_PATH" | awk '{print $1}')"
 if [ "$ACTUAL_SHA" != "$TLA_SHA256" ]; then
+  rm -f "$JAR_PATH"
   echo "tla2tools.jar checksum mismatch: expected $TLA_SHA256, got $ACTUAL_SHA" >&2
   exit 1
 fi

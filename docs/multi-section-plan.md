@@ -4,7 +4,7 @@
 
 ## Goal
 
-Keep Section A untouched at the root URL (`dsct.dev`, `data/`, existing `localStorage` keys, 14 goldens). Give Section B (and future operator-provisioned Sections) its own unlisted **Section Link** `/s/<id>/<token>/`, its own **Board**, **Uploads**, **History**, **Recycle Bin**, **Transfers**, and **Officer** login—with the smallest possible change across nginx, PHP, and JS.
+Keep Section A untouched at the root URL (`/`, `data/`, existing `localStorage` keys, 14 goldens). Give Section B (and future operator-provisioned Sections) its own unlisted **Section Link** `/s/<id>/<token>/`, its own **Board**, **Uploads**, **History**, **Recycle Bin**, **Transfers**, and **Officer** login—with the smallest possible change across nginx, PHP, and JS.
 
 ## Settled architecture (at a glance)
 

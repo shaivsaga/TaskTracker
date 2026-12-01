@@ -1,4 +1,5 @@
-export async function runUiBehaviorChecks({ cdp, boot, check, click, pressKey, waitUntil, progress, draft }) {
+export async function runUiBehaviorChecks({ cdp, boot, check, click, pressKey, waitUntil, progress, draft, part = 0 }) {
+  if (part !== 2) {
   // 1. First-visit tour is opt-in (never hijacks task clicks) and skips desktop-only steps on phones.
   await boot(cdp, 1280, { storage: { class_tasks_tour_seen: '' } });
   await waitUntil(cdp, `document.getElementById('tour-cue')?.hidden === false && !!document.querySelector('#class-task-list .task-row-title')`);
@@ -712,6 +713,8 @@ export async function runUiBehaviorChecks({ cdp, boot, check, click, pressKey, w
     JSON.stringify({ beforeCalChips, calFiltered, calResetFocus, popOpen, popEscFocus, popOpensDialog, doneCell390, subjInitial, subjExpanded, subjEscFocus }),
   );
 
+  }
+  if (part !== 1) {
   // 13. PR 4: Live-vs-draft isolation, persistent Preview banner, Admin List default + urgency buckets,
   // Quick Add edge-only parsing / "Keep in title", and named #publish-diff + stale_base rebase refresh.
   const isoDraft = JSON.parse(draft);
@@ -953,6 +956,8 @@ export async function runUiBehaviorChecks({ cdp, boot, check, click, pressKey, w
   await pressKey(cdp, 'Escape', 'Escape', 27);
   await waitUntil(cdp, `document.getElementById('task-dialog-overlay')?.hidden === true`);
   await click(cdp, '#preview-exit');
+  await waitUntil(cdp, `document.getElementById('preview-banner')?.hidden === true`);
+  await click(cdp, '.nav-item[data-page="my-tasks"]');
   await waitUntil(cdp, `!!document.querySelector('#page-my-tasks:not([hidden])')`);
 
   // Quick Add aria-live check + debounced actionFeedback
@@ -1560,6 +1565,8 @@ export async function runUiBehaviorChecks({ cdp, boot, check, click, pressKey, w
   // Exit preview, edit draft room, and verify pre-timetable History restore preserves unpublished draft schedule;
   // then verify schedule-bearing checkpoint strips synthetic sentinels + Undo restores edited draft room.
   await click(cdp, '#preview-exit');
+  await waitUntil(cdp, `document.getElementById('preview-banner')?.hidden === true`);
+  await click(cdp, '.nav-item[data-page="my-tasks"]');
   await waitUntil(cdp, `!document.getElementById('page-my-tasks').hidden`);
   await cdp.evaluate(`(() => {
     const r = document.getElementById('schedule-room');
@@ -1633,4 +1640,5 @@ export async function runUiBehaviorChecks({ cdp, boot, check, click, pressKey, w
       && !afterDiscard.draftHasSched && afterDiscard.schedRows === 0,
     JSON.stringify({ coldStuCal, editorPrivacyDom, overlapCheck, schedDesktop, phoneDay, phoneFull, afterPreRestore, afterUndoRestore, afterDiscard }),
   );
+  }
 }

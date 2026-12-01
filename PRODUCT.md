@@ -13,7 +13,7 @@ web
 
 ## Product Purpose
 
-TaskTracker replaces scattered deadlines, quizzes, summative tests, term exams, rubrics, and submission links across group chats with one shared class task board (`https://dsct.dev`). The president publishes a task once, and every classmate sees what is due and tracks their own completion privately. Success means classmates can scan what needs doing in seconds on a phone or desktop without accounts, noise, or anxiety.
+TaskTracker replaces scattered deadlines, quizzes, summative tests, term exams, rubrics, and submission links across group chats with one shared class task board. The president publishes a task once, and every classmate sees what is due and tracks their own completion privately. Success means classmates can scan what needs doing in seconds on a phone or desktop without accounts, noise, or anxiety.
 
 ## Positioning
 
@@ -23,7 +23,7 @@ A zero-account, privacy-preserving class task board: shared tasks come from the 
 
 - **Student flow:** View published tasks as a Kanban board (desktop) or list (phone/desktop), filter by subject or search, inspect notes and attached files (PDF, PPTX, DOCX, JPG, PNG), check month, week, and class schedule (timetable) views in Calendar, optionally view on-device workload insights, set personal status (`Not started`, `In progress`, `Done`), and move progress between devices via a temporary 10-minute QR/link transfer.
 - **President flow:** Sign in via HTTP Basic Auth (`api/login.php`) to edit a private draft, attach files (upload, paste, or drop), manage subjects, announcements, the class schedule, and recycle bin, preview as a student, inspect diffs and publish history, and publish atomically to the public board.
-- **Deployment & runtime:** Served at `https://dsct.dev` on Azure App Service (Linux, PHP 8.5, nginx) via GitHub Actions on `main`, and tested locally on XAMPP/Apache with PHP 8.1+.
+- **Deployment & runtime:** Served on Azure App Service (Linux, PHP 8.5, nginx) via GitHub Actions on `main`, and tested locally on XAMPP/Apache with PHP 8.1+.
 
 ## Capabilities and Constraints
 
@@ -37,7 +37,7 @@ A zero-account, privacy-preserving class task board: shared tasks come from the 
 
 ## Brand Commitments
 
-- **Name & domain:** TaskTracker (`https://dsct.dev`).
+- **Name:** TaskTracker.
 - **Voice & emotional framing:** Calm, clear, and non-judgmental. Use plain status labels ("2 days overdue", "Expired", "Closed", "Done"). Never show "Missed", "Failed", scores, streaks, leaderboards, or comparisons between students.
 
 ## Evidence on Hand

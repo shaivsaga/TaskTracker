@@ -8,7 +8,7 @@ F1 (ref-carry invariant) and F3 (hash validation) stay valid only as preconditio
 ever revived. F2 (migration locking) applies to any one-off data migration, including the
 second-section `data/` move.
 
-**Reassessment update, 2026-11-26.** Re-verified live `https://dsct.dev/data/current.json` at `8,839`
+**Reassessment update, 2026-11-26.** Re-verified live production `data/current.json` at `8,839`
 bytes raw (`3,373` bytes gzip level `6`, `27` tasks, `0` base64 data URIs). Per
 [ADR 0009](adr/0009-local-insights-and-s1b-deferral.md), S1b stays deferred until live `current.json`
 crosses `150 KB` raw (or `40 KB` gzip-6), an admin draft crosses `350 KB`, or any single note exceeds
@@ -475,5 +475,5 @@ revalidation against nginx's ETag), or choose the stamped-`publishedAt` variant 
   HARDENING_GATE_REVIEW are still untracked; the F2 plan citations above were read from the main
   checkout's `.claude/plans/phase4-owner-decisions.plan.md` (its own `app.js` line refs are the stale
   ones corrected here).
-- Whether `www.dsct.dev` or any subdomain exists in DNS is unknowable from the repo (see
+- Whether `www.<domain>` or any subdomain exists in DNS is unknowable from the repo (see
   p4-hsts-analysis.md §5).

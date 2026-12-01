@@ -2,7 +2,7 @@
 
 `nginx -t` proves a config *parses*. It does not prove the running host *applies* it. On
 2026-10-31 the hardening config was deployed, the deploy workflow went green, and every rule in
-it was inert on `dsct.dev`: `/package.json` was served, `/Tests/php/run.php` executed, and no
+it was inert on the live host: `/package.json` was served, `/Tests/php/run.php` executed, and no
 security header was sent. Nothing in CI could notice, because nothing in CI asked the live host
 a question.
 
@@ -12,12 +12,13 @@ sends read-only `GET`s.
 ## Running it
 
 ```
-node deploy/verify-hardening.mjs https://dsct.dev
+node deploy/verify-hardening.mjs https://<your-host>
 ```
 
 The base URL also comes from `VERIFY_BASE_URL`. The GitHub workflow
 [`.github/workflows/post-deploy-hardening.yml`](.github/workflows/post-deploy-hardening.yml)
-runs it after every successful deploy, checking out the commit that was deployed and passing it
+runs it after every successful deploy (plus on a weekly schedule and via manual dispatch) against
+`${{ secrets.LIVE_SITE_URL }}`, checking out the commit that was deployed and passing it
 as `VERIFY_SHA` so the report names the artifact it tested. Any failed check exits non-zero and
 annotates the workflow run, so a deploy that does not actually harden the host turns red instead
 of going quietly green.
@@ -92,7 +93,7 @@ Needs portal or shell access; not part of the automated gate.
 
 This repository cannot prove what Azure App Service does to an instance when the Startup Command
 exits non-zero. What is *observed* is narrower and worse than "it comes back up clean": on
-2026-10-31 `startup.sh` exited 1 and `dsct.dev` kept serving the unhardened config.
+2026-10-31 `startup.sh` exited 1 and the live host kept serving the unhardened config.
 
 So the fail-closed path does not rely on the exit code. When a config has already been reloaded
 and then fails its behavioural self-check, the script stops nginx, because that is the part of

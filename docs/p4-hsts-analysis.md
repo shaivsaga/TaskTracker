@@ -1,4 +1,4 @@
-# P4 — HSTS risk analysis for dsct.dev
+# P4 — HSTS risk analysis for the production host
 
 **Worktree:** `TT-ov-briefs` @ `ov/owner-briefs` (origin/main `2222eb4`) · **Date:** 2026-11-01
 **Documentation only — no config was edited.** Any proposed diff below is for the owner to apply.
@@ -7,23 +7,23 @@
 
 ### 1.1 Which hostnames serve the app
 
-- README.md:7 — **Live site: https://dsct.dev** (apex only).
+- `README.md` — apex origin only (when live URL was listed).
 - `deploy/nginx-default.conf:33` — `server_name example.com www.example.com;` is a **placeholder**.
   The config is the single server block on `listen 8080` behind Azure's front end, so it serves
-  whatever Host arrives; no repo file claims `www.dsct.dev` or any subdomain.
-- `deploy/verify-hardening.mjs:24` and `.github/workflows/post-deploy-hardening.yml:31` probe only
-  `https://dsct.dev`.
-- `tests/php/run.php:64-67` uses `dsct.dev` only as a Host-header fixture.
-- No `azurewebsites.net`, `scm.` or `*.dsct.dev` reference exists anywhere in the repo (grepped).
+  whatever Host arrives; no repo file claims `www.<production-host>` or any subdomain.
+- `deploy/verify-hardening.mjs` and `.github/workflows/post-deploy-hardening.yml` probe only
+  `${{ secrets.LIVE_SITE_URL }}`.
+- `tests/php/run.php` uses a synthetic public Host-header fixture.
+- No `azurewebsites.net`, `scm.` or `*.<production-host>` reference exists anywhere in the repo (grepped).
 
-**Unresolvable from the repo:** whether `www.dsct.dev` or any other subdomain exists in DNS and,
+**Unresolvable from the repo:** whether `www.<production-host>` or any other subdomain exists in DNS and,
 if so, whether it serves valid HTTPS. That is a portal/DNS fact, not a repo fact.
 
 ### 1.2 Where HTTP→HTTPS redirect happens
 
 The repo nginx **only listens on 8080 (plain HTTP)** — no `listen 443`, no TLS material in the
 config. README.md:110 states "HTTPS Only is turned on" (an Azure App Service portal setting), and
-the audit observed `http://dsct.dev/ → 301` to HTTPS live on 2026-10-30. Conclusion: TLS
+the audit observed `http://<production-host>/ → 301` to HTTPS live on 2026-10-30. Conclusion: TLS
 termination and the HTTP→HTTPS redirect are **platform-side (Azure)**; nginx never sees plain
 HTTP from the public internet. This means HSTS is the only client-side guarantee that the
 interceptable first hop (the plain-HTTP request before the 301) stays protected.
@@ -47,7 +47,7 @@ interceptable first hop (the plain-HTTP request before the 301) stays protected.
   09:49Z on 2026-10-31. PR #28 (`f88b83c`) then loaded the config, and the CI post-deploy
   verifier has passed against the live host since: run `41191712557`, conclusion **success**,
   `workflow_run` on headSha `2222eb4`, 2026-10-31T10:11Z. The verifier exits non-zero on any
-  failed probe, so dsct.dev **is sending** `Strict-Transport-Security: max-age=300` today.
+  failed probe, so the production host **is sending** `Strict-Transport-Security: max-age=300` today.
   `max-age=300` is an *observed* value; the raise below changes a live header rather than
   activating a dormant one.
 
@@ -69,7 +69,7 @@ interceptable first hop (the plain-HTTP request before the 301) stays protected.
 
 ### `includeSubDomains` / `preload` without evidence
 
-- `includeSubDomains` applies the policy to **every** subdomain of dsct.dev, including ones this
+- `includeSubDomains` applies the policy to **every** subdomain of the production domain, including ones this
   repo has never mentioned (mail, staging, legacy, `www`). No repo evidence establishes that
   inventory. Enabling it blind can silently break sibling services whose existence is only known
   outside this repository.
@@ -90,11 +90,11 @@ owner answers the subdomain question in §5.
 | Stage | Trigger | Policy |
 |---|---|---|
 | 0 (now) | — | `max-age=300` (unchanged; currently not observed live anyway) |
-| 1 | `node deploy/verify-hardening.mjs https://dsct.dev` passes 15/15 after a deploy | `max-age=86400` (1 day) |
+| 1 | `node deploy/verify-hardening.mjs "$LIVE_SITE_URL"` passes 15/15 after a deploy | `max-age=86400` (1 day) |
 | 2 | Stage 1 green for one week of deploys + QA | `max-age=604800` (1 week) |
 | 3 | Stage 2 clean | `max-age=2592000` (30 days) |
 | 4 | Owner confirms subdomain inventory and per-host HTTPS | `max-age=31536000; includeSubDomains` |
-| 5 | Owner explicitly opts into preload submission | `; preload` appended (submit dsct.dev) |
+| 5 | Owner explicitly opts into preload submission | `; preload` appended (submit apex domain) |
 
 Each raise is a one-token change in the six HSTS lines; roll back by moving back down one stage —
 browsers take the lower max-age on next visit, so a downward move is a staged unwind, not a reset.
@@ -130,7 +130,7 @@ silent one. Keep it in sync with the stage table.)
 
 ## 5. DECISION NEEDED FROM OWNER
 
-1. **Subdomain inventory:** list every hostname under `dsct.dev` that exists in DNS (including
+1. **Subdomain inventory:** list every hostname under the production domain that exists in DNS (including
    `www` and any staging/service subdomains) and confirm whether each serves valid HTTPS or
    resolves to nothing. This is the gate for `includeSubDomains` (Stage 4) and answers whether the
    app is truly reachable from only one hostname.
